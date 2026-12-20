@@ -16,15 +16,13 @@ tsrs_vfs = "=7.1.0"
 tsrs_core = "=7.1.0"
 tsrs_module = "=7.1.0"
 tsrs_checker = "=7.1.0"
+tsrs_printer = "=7.1.0"
 tsrs_scanner = "=7.1.0"
 tsrs_compiler = "=7.1.0"
 tsrs_tsoptions = "=7.1.0"
 
 clap = { version = "4.6.10", features = ["derive"] }
 serde = { version = "1.0.230", features = ["derive"] }
-
-[dev-dependencies]
-insta = "1"
 
 [profile.release]
 lto = "thin"

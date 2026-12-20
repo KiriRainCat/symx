@@ -1,0 +1,96 @@
+use {
+    crate::package::Package,
+    anyhow::{Context as _, Result, anyhow, bail},
+    std::{cell::OnceCell, sync::Arc},
+    tsrs_ast::{Node, Symbol},
+    tsrs_compiler::{CheckerHandle, Context, Program, ProgramOptions, new_cached_fs_compiler_host, new_program},
+    tsrs_core::{
+        CompilerOptions, JsxEmit, ModuleKind, ModuleResolutionKind, P, ScriptTarget, Tristate,
+        tspath::{ComparePathsOptions, is_declaration_file_name},
+    },
+    tsrs_module::ResolutionHost,
+    tsrs_tsoptions::{ParseConfigHost, ParsedCommandLine, get_parsed_command_line_of_config_file, new_parsed_command_line},
+    tsrs_vfs::{FS, bundled, osvfs},
+};
+
+pub struct Host<'a>(pub &'a str);
+
+impl ResolutionHost for Host<'_> {
+    fn fs(&self) -> &dyn FS {
+        osvfs::fs()
+    }
+
+    fn get_current_directory(&self) -> &str {
+        self.0
+    }
+}
+
+impl ParseConfigHost for Host<'_> {
+    fn fs(&self) -> &dyn FS {
+        osvfs::fs()
+    }
+
+    fn get_current_directory(&self) -> &str {
+        self.0
+    }
+}
+
+pub fn defaults() -> P<CompilerOptions> {
+    P::new(CompilerOptions {
+        strict: Tristate::True,
+        jsx: JsxEmit::REACT_JSX,
+        target: ScriptTarget::ES_NEXT,
+        module: ModuleKind::ES_NEXT,
+        module_resolution: ModuleResolutionKind::BUNDLER,
+        ..Default::default()
+    })
+}
+
+fn config(root: &str, entry: &str) -> Result<ParsedCommandLine> {
+    let file = format!("{root}/tsconfig.json");
+    let roots = vec![entry.to_string()];
+    if !is_declaration_file_name(entry) && osvfs::fs().file_exists(&file) {
+        let (parsed, errors) = get_parsed_command_line_of_config_file(&file, None, None, &Host(root), None);
+        if let Some(error) = errors.first() {
+            bail!("invalid {file}: {}", error.localize());
+        }
+        let parsed = parsed.with_context(|| format!("cannot read {file}"))?;
+        if let Some(error) = parsed.get_config_file_parsing_diagnostics().first() {
+            bail!("invalid {file}: {}", error.localize());
+        }
+        return Ok(parsed.with_file_names(roots));
+    }
+    Ok(new_parsed_command_line(defaults(), roots, Vec::new(), ComparePathsOptions {
+        current_directory: root.into(),
+        use_case_sensitive_file_names: !cfg!(windows),
+    }))
+}
+
+/// All symbols and types in a query belong to the same checker.
+pub struct Session {
+    pub name: String,
+    pub root: String,
+    pub program: &'static Program,
+    pub checker: CheckerHandle,
+    pub module: P<Symbol>,
+    pub sources: OnceCell<Vec<P<Node>>>,
+}
+
+impl Session {
+    pub fn open(package: Package) -> Result<Self> {
+        let entry = package.entry()?;
+        let options = config(&package.root, entry)?;
+        let fs = Arc::new(bundled::wrap_fs(osvfs::fs()));
+        let host = new_cached_fs_compiler_host(&package.root, fs, &bundled::default_lib_path(), None, None, None);
+        let context = Context::default();
+        let program = new_program(&context, ProgramOptions::new(P::new(options), host)).map_err(|e| anyhow!(e.to_string()))?;
+        let file = program.get_source_file(entry).with_context(|| format!("cannot load {entry}"))?;
+        let mut checker = program.get_type_checker(&context);
+        let module = checker.get_symbol_at_location_exported(file.as_node()).with_context(|| format!("{entry} is not a module"))?;
+        Ok(Self { name: package.name, root: package.root, program, checker, module, sources: OnceCell::new() })
+    }
+
+    pub fn owns(&self, file: &str) -> bool {
+        file.strip_prefix(&self.root).is_some_and(|rest| rest.starts_with('/') && !rest.starts_with("/node_modules/"))
+    }
+}
