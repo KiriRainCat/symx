@@ -1,0 +1,12 @@
+{
+  // Dictionary
+  "cSpell.words": ["osvfs", "symx", "tsoptions", "tspath", "tsrs"],
+
+  // Readonly files
+  "search.exclude": { "**/*.gen.*": true },
+  "files.watcherExclude": { "**/*.gen.*": true },
+  "files.readonlyInclude": { "**/*.gen.*": true },
+
+  // rustfmt.toml uses nightly-only options
+  "rust-analyzer.rustfmt.overrideCommand": ["rustup", "run", "nightly", "rustfmt"]
+}

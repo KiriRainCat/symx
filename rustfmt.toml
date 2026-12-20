@@ -1,0 +1,11 @@
+max_width = 140
+style_edition = "2024"
+unstable_features = true
+
+imports_granularity = "One"
+use_small_heuristics = "Max"
+
+where_single_line = true
+reorder_impl_items = true
+overflow_delimited_expr = true
+use_field_init_shorthand = true

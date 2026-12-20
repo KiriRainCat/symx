@@ -1,0 +1,45 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/*
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/*.code-snippets
+
+# Temporary
+logs/
+temp/
+tmp/
+*.temp
+*.tmp
+*.log
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Builds
+dist/
+target/
+coverage/
+node_modules/
+storybook-static/
+playwright-report/
+test-results/
+
+# Tools
+.vitest/
+.tanstack/
+stats.html
+
+# Local
+*.snap.*
+*.local
+*.local.*
+*.tsbuildinfo
+rustc-ice-*.txt
