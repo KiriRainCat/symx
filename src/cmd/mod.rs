@@ -1,3 +1,4 @@
+mod upg;
 mod list;
 mod path;
 mod read;
@@ -35,6 +36,9 @@ fn batch(symbols: Vec<String>, mut render: impl FnMut(&str) -> Result<String>) -
 #[derive(Parser)]
 #[command(version, about)]
 enum Cli {
+    /// Upgrade symx to the latest GitHub release.
+    Upgrade,
+
     /// List the public exports of a package.
     List(list::Args),
 
@@ -47,9 +51,16 @@ enum Cli {
 
 /// Returns false if any requested symbol failed.
 pub fn dispatch() -> Result<bool> {
-    match Cli::parse() {
+    let success = match Cli::parse() {
+        Cli::Upgrade => return upg::run(),
         Cli::List(args) => list::run(args),
         Cli::Path(args) => path::run(args),
         Cli::Read(args) => read::run(args),
+    }?;
+
+    if success {
+        let _ = upg::check();
     }
+
+    Ok(success)
 }

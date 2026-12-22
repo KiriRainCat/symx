@@ -24,6 +24,17 @@ tsrs_tsoptions = "=7.1.0"
 clap = { version = "4.6.10", features = ["derive"] }
 serde = { version = "1.0.230", features = ["derive"] }
 
+self_update = { version = "1.4", default-features = false, features = [
+  "ureq",
+  "rustls",
+  "github",
+  "checksums",
+  "archive-tar",
+  "archive-zip",
+  "compression-tar-gz",
+  "compression-zip-deflate",
+] }
+
 [profile.release]
 lto = "thin"
 strip = true
