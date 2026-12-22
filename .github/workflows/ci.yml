@@ -1,0 +1,23 @@
+name: CI
+permissions: {}
+
+on:
+  push: { branches: [main] }
+  pull_request: { branches: [main] }
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions: { contents: read }
+
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: recursive }
+
+      - run: rustup toolchain install nightly --profile minimal --component rustfmt
+      - run: cargo +nightly fmt --all --check
+
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+
+      - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings

@@ -1,0 +1,31 @@
+[changelog]
+trim = true
+body = """
+{% set repository = "https://github.com/" ~ remote.github.owner ~ "/" ~ remote.github.repo -%}
+{% if timestamp -%}
+> {{ timestamp | date(format="%Y-%m-%d %H:%M:%S GMT+8", timezone="Asia/Shanghai") }}
+{% endif -%}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits %}
+- {% if commit.scope %}*({{ commit.scope }})* {% endif %}{{ commit.message | trim }} ([{{ commit.id | truncate(length=7, end="") }}]({{ repository }}/commit/{{ commit.id }}))\
+{% endfor %}
+{% endfor -%}
+"""
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+tag_pattern = '^v[0-9]+\.'
+sort_commits = "oldest"
+
+# Match breaking changes first so internal commit types cannot hide them.
+commit_parsers = [
+  { field = "breaking", pattern = "true", group = "<!-- 0 -->破坏性变更" },
+  { message = '^feat\b', group = "<!-- 1 -->新增" },
+  { message = '^fix\b', group = "<!-- 2 -->修复" },
+  { message = '^perf\b', group = "<!-- 3 -->优化" },
+  { message = '^refactor\b', group = "<!-- 4 -->重构" },
+  { message = '^revert\b', group = "<!-- 5 -->回退" },
+  { message = ".*", skip = true },
+]

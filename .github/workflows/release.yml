@@ -1,0 +1,53 @@
+name: Release
+permissions: {}
+
+on:
+  push: { tags: ["v[0-9]+.*"] }
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    permissions: { contents: read }
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { os: macos-26-intel, target: aarch64-apple-darwin }
+
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: recursive }
+
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - if: runner.os == 'Windows'
+        run: Compress-Archive target/${{ matrix.target }}/release/symx.exe symx-${{ matrix.target }}.zip
+
+      - if: runner.os != 'Windows'
+        run: tar -czf symx-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release symx
+
+      - uses: actions/upload-artifact@v7
+        with: { name: "${{ matrix.target }}", path: "symx-${{ matrix.target }}.*", if-no-files-found: error }
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+
+      - uses: orhun/git-cliff-action@v4
+        with: { args: --current --strip header }
+        env: { OUTPUT: "${{ runner.temp }}/release-notes.md" }
+
+      - uses: actions/download-artifact@v8
+        with: { path: dist, merge-multiple: true }
+
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --notes-file "$RUNNER_TEMP/release-notes.md"
+        env: { GH_TOKEN: "${{ github.token }}" }
