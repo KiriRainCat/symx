@@ -6,9 +6,6 @@ group_imports = "One"
 imports_granularity = "One"
 use_small_heuristics = "Max"
 
-single_line_if_else_max_width = 60
-single_line_let_else_max_width = 0
-
 reorder_modules = false
 where_single_line = true
 reorder_impl_items = true

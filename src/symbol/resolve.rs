@@ -1,10 +1,9 @@
 use {
-    crate::{compiler::Session, reference},
+    super::{Session, imports},
     anyhow::{Result, anyhow, bail, ensure},
     std::collections::BTreeSet,
-    tsrs_ast::{Node, NodeFlags, Symbol, SymbolFlags as Flags, get_source_file_of_node},
+    tsrs_ast::{Symbol, SymbolFlags as Flags},
     tsrs_core::P,
-    tsrs_scanner::{get_ecma_line_of_position, get_token_pos_of_node},
 };
 
 pub struct Resolved<'a> {
@@ -26,7 +25,7 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
         Some(sym) => {
             let target = s.checker.skip_alias(sym);
             if target.declarations().is_empty()
-                && let Some(source) = reference::origin(s, sym)
+                && let Some(source) = imports::origin(s, sym)
             {
                 bail!("cannot resolve {root:?} re-exported from {source:?} in {}", s.name);
             }
@@ -63,11 +62,7 @@ fn members_named(s: &mut Session, sym: P<Symbol>, name: &str) -> [Option<P<Symbo
     } else {
         None
     };
-    let module = if flags.intersects(Flags::Module) {
-        c.try_get_member_in_module_exports(name, sym)
-    } else {
-        None
-    };
+    let module = if flags.intersects(Flags::Module) { c.try_get_member_in_module_exports(name, sym) } else { None };
     let declared = if flags.intersects(Flags::Type) {
         let ty = c.get_declared_type_of_symbol_exported(sym);
         let ty = c.get_non_nullable_type(ty);
@@ -102,40 +97,4 @@ fn local(s: &mut Session, name: &str) -> Result<Option<P<Symbol>>> {
         bail!("ambiguous symbol {name:?} in {}:\n  {}", s.name, files.into_iter().collect::<Vec<_>>().join("\n  "));
     }
     Ok(found)
-}
-
-pub fn locations(resolved: &Resolved) -> Result<String> {
-    let mut lines = Vec::new();
-    for &symbol in &resolved.symbols {
-        for &node in symbol.declarations() {
-            if let Some(line) = location(node)
-                && !lines.contains(&line)
-            {
-                lines.push(line);
-            }
-        }
-    }
-    ensure!(!lines.is_empty(), "no source location for {:?}", resolved.address);
-    Ok(lines.join("\n"))
-}
-
-fn location(node: P<Node>) -> Option<String> {
-    let file = get_source_file_of_node(node)?;
-    node.pos().source_offset()?;
-    let line = get_ecma_line_of_position(file.get(), get_token_pos_of_node(node, file, false)) + 1;
-    Some(format!("{}:{line}", file.file_name()))
-}
-
-pub fn variable_kind(sym: P<Symbol>) -> &'static str {
-    if !sym.flags().intersects(Flags::Variable) {
-        return "const";
-    }
-    let flags = sym.value_declaration().and_then(|n| n.parent()).map(|n| n.flags()).unwrap_or_default();
-    if flags.intersects(NodeFlags::Const) {
-        return "const";
-    }
-    if flags.intersects(NodeFlags::Let) {
-        return "let";
-    }
-    "var"
 }

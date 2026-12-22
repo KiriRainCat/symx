@@ -1,0 +1,140 @@
+use {
+    crate::{
+        output::{declarations, indent, member},
+        symbol::{Package, Resolved, Session, resolve},
+    },
+    anyhow::{Result, ensure},
+    std::collections::HashSet,
+    tsrs_ast::{Kind, Node, Symbol, SymbolFlags as F, get_source_file_of_node},
+    tsrs_core::P,
+};
+
+fn read(s: &mut Session, resolved: &Resolved) -> Result<String> {
+    let name = resolved.address.rsplit('.').next().unwrap();
+    let name = if name == "default" { resolved.symbols[0].name() } else { name };
+
+    let mut sections = Vec::new();
+    let mut members = Vec::new();
+    let mut seen = HashSet::new();
+
+    for &symbol in &resolved.symbols {
+        sections.extend(declarations(s, symbol, name));
+
+        if let Some(target) = alias_target(s, symbol) {
+            sections.extend(declarations(s, target, target.name()));
+        }
+
+        for child in children(s, symbol) {
+            if seen.insert(child.name()) {
+                members.extend(member(s, child));
+            }
+        }
+    }
+
+    if !members.is_empty() {
+        sections.push(format!("namespace {name} {{\n{}\n}}", indent(&members.join("\n"))));
+    }
+
+    ensure!(!sections.is_empty(), "no declaration for {:?}", resolved.address);
+    let mut output = String::new();
+
+    if resolved.address.contains('.') {
+        output.push_str(&format!("// {}\n", resolved.address));
+    }
+
+    if !resolved.exported {
+        output.push_str(&format!("// not exported from {}\n", s.name));
+    }
+
+    output.push_str(&sections.join("\n\n"));
+    Ok(output)
+}
+
+fn children(s: &mut Session, symbol: P<Symbol>) -> Vec<P<Symbol>> {
+    let flags = symbol.flags();
+    let mut items = Vec::new();
+
+    if flags.intersects(F::Variable | F::Function | F::Property) {
+        let ty = s.checker.get_type_of_symbol_exported(symbol);
+        if !s.checker.get_call_signatures(ty).is_empty() {
+            for &prop in s.checker.get_properties_of_type_exported(ty) {
+                if let Some(&node) = prop.declarations().first()
+                    && get_source_file_of_node(node).is_some_and(|f| s.owns(f.file_name()))
+                {
+                    items.push(prop);
+                }
+            }
+        }
+    }
+
+    if flags.intersects(F::Module) {
+        items.extend(s.checker.get_exports_of_module_exported(symbol));
+    }
+
+    items
+}
+
+/// Use the written target for generic aliases and the evaluated type for utilities like ComponentProps.
+fn alias_target(s: &mut Session, symbol: P<Symbol>) -> Option<P<Symbol>> {
+    let node = symbol.declarations().iter().find(|node| node.kind() == Kind::TypeAliasDeclaration)?;
+    let rhs = node.as_type_alias_declaration().type_()?;
+
+    if rhs.kind() != Kind::TypeReference {
+        return None;
+    }
+
+    let direct = s.checker.get_symbol_at_location_exported(rhs.as_type_reference_node().type_name()).map(|sym| s.checker.skip_alias(sym));
+    let ty = s.checker.get_declared_type_of_symbol_exported(symbol);
+    let alias = ty.alias().and_then(|a| a.symbol());
+
+    let named = [direct, alias, ty.symbol()].into_iter().flatten().find(|&target| {
+        target != symbol
+            && target.flags().intersects(F::Interface | F::TypeAlias)
+            && target.declarations().iter().any(|&n| get_source_file_of_node(n).is_some_and(|file| s.owns(file.file_name())))
+    });
+
+    if named.is_some() || !ty.is_intersection() {
+        return named;
+    }
+
+    // Flattened intersections can still point back to a local `type Props = Base & { ... }`.
+    let mut owners = ty
+        .types()
+        .iter()
+        .filter_map(|part| part.symbol())
+        .flat_map(|part| part.declarations())
+        .filter_map(|&part| intersection_owner(s, part))
+        .filter(|&owner| owner != symbol);
+
+    let first = owners.next()?;
+    owners.all(|owner| owner == first).then_some(first)
+}
+
+fn intersection_owner(s: &mut Session, part: P<Node>) -> Option<P<Symbol>> {
+    if part.kind() != Kind::TypeLiteral || !s.owns(get_source_file_of_node(part)?.file_name()) {
+        return None;
+    }
+
+    let intersection = part.parent().filter(|n| n.kind() == Kind::IntersectionType)?;
+    let alias = intersection.parent().filter(|n| n.kind() == Kind::TypeAliasDeclaration)?;
+
+    s.checker.get_symbol_of_declaration_exported(alias)
+}
+
+#[derive(clap::Args)]
+pub(super) struct Args {
+    /// Target package (`pkg`, `@scope/pkg`, `pkg/subpath`) or a local path.
+    pkg: String,
+
+    /// Symbol names or dotted paths such as Button.Props.
+    #[arg(required = true, value_name = "SYM")]
+    symbols: Vec<String>,
+}
+
+pub(super) fn run(args: Args) -> Result<bool> {
+    let mut session = Session::open(Package::locate(&args.pkg)?)?;
+    super::batch(args.symbols, |address| {
+        let resolved = resolve(&mut session, address)?;
+        read(&mut session, &resolved)
+    })
+}

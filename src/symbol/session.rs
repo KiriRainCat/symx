@@ -1,5 +1,5 @@
 use {
-    crate::package::Package,
+    super::Package,
     anyhow::{Context as _, Result, anyhow, bail},
     std::{cell::OnceCell, sync::Arc},
     tsrs_ast::{Node, Symbol},
@@ -13,7 +13,7 @@ use {
     tsrs_vfs::{FS, bundled, osvfs},
 };
 
-pub struct Host<'a>(pub &'a str);
+pub(super) struct Host<'a>(pub(super) &'a str);
 
 impl ResolutionHost for Host<'_> {
     fn fs(&self) -> &dyn FS {
@@ -35,7 +35,7 @@ impl ParseConfigHost for Host<'_> {
     }
 }
 
-pub fn defaults() -> P<CompilerOptions> {
+pub(super) fn defaults() -> P<CompilerOptions> {
     P::new(CompilerOptions {
         strict: Tristate::True,
         jsx: JsxEmit::REACT_JSX,
@@ -69,11 +69,11 @@ fn config(root: &str, entry: &str) -> Result<ParsedCommandLine> {
 /// All symbols and types in a query belong to the same checker.
 pub struct Session {
     pub name: String,
-    pub root: String,
-    pub program: &'static Program,
+    pub(super) root: String,
+    pub(super) program: &'static Program,
     pub checker: CheckerHandle,
     pub module: P<Symbol>,
-    pub sources: OnceCell<Vec<P<Node>>>,
+    pub(super) sources: OnceCell<Vec<P<Node>>>,
 }
 
 impl Session {

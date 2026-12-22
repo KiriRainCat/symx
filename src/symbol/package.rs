@@ -1,5 +1,5 @@
 use {
-    crate::compiler::{Host, defaults},
+    super::session::{Host, defaults},
     anyhow::{Context, Result, bail, ensure},
     serde::Deserialize,
     std::{collections::BTreeSet, env, fs, path::Path},
@@ -19,8 +19,8 @@ struct Manifest {
 }
 
 pub struct Package {
-    pub name: String,
-    pub root: String,
+    pub(super) name: String,
+    pub(super) root: String,
     runtime: Option<String>,
     entry: Option<String>,
 }
@@ -30,7 +30,7 @@ impl Package {
         self.runtime.as_deref().unwrap_or(&self.root)
     }
 
-    pub fn entry(&self) -> Result<&str> {
+    pub(super) fn entry(&self) -> Result<&str> {
         self.entry.as_deref().with_context(|| format!("no declaration or source entry for {} ({})", self.name, self.root))
     }
 
@@ -38,6 +38,7 @@ impl Package {
         let cwd = real(&env::current_dir()?);
         let host = Host(&cwd);
         let resolver = new_resolver(ResolverOptions::new(&host, defaults()));
+
         if request.starts_with('.') || Path::new(request).is_absolute() {
             let root = real(&Path::new(&cwd).join(request));
             return Self::local(root, &resolver);
@@ -48,8 +49,10 @@ impl Package {
             !name.is_empty() && (!name.starts_with('@') || name.contains('/')) && !request.split('/').any(|s| matches!(s, "" | "." | "..")),
             "invalid package specifier {request:?}"
         );
+
         let mut directory = installed(&cwd, name);
         let mut file = resolve(&resolver, request, &cwd);
+
         if file.is_none() {
             // Isolated installations can expose a dependency only through its importer.
             let dirs = dependencies(&cwd);
@@ -58,18 +61,18 @@ impl Package {
                 directory = unique(name, dirs.iter().filter_map(|dir| installed(dir, name)))?;
             }
         }
+
         ensure!(file.is_some() || subpath.is_empty(), "cannot resolve package subpath {request:?} from {cwd}");
+
         let root = file
             .as_deref()
             .and_then(owner)
             .or(directory.clone())
             .with_context(|| format!("cannot resolve package {request:?} from {cwd}"))?;
-        let runtime = if root.contains("/node_modules/@types/") && !name.starts_with("@types/") {
-            directory
-        } else {
-            None
-        };
+
+        let runtime = if root.contains("/node_modules/@types/") && !name.starts_with("@types/") { directory } else { None };
         let entry = file.filter(|file| is_declaration_file_name(file));
+
         Ok(Self { name: request.to_string(), root, runtime, entry })
     }
 
@@ -78,15 +81,18 @@ impl Package {
         let manifest: Manifest =
             serde_json::from_str(&fs::read_to_string(&manifest_path).with_context(|| format!("cannot read {manifest_path}"))?)
                 .with_context(|| format!("invalid {manifest_path}"))?;
+
         let name = manifest.name.unwrap_or_else(|| root.clone());
         let source =
             ["ts", "tsx", "mts", "cts"].into_iter().map(|ext| format!("{root}/src/index.{ext}")).find(|file| Path::new(file).is_file());
+
         let entry = source
             .or_else(|| resolve(resolver, &name, &root).filter(|file| is_declaration_file_name(file) && Path::new(file).starts_with(&root)))
             .or_else(|| {
                 let file = Path::new(&root).join(manifest.types.or(manifest.typings)?);
                 file.is_file().then(|| real(&file))
             });
+
         Ok(Self { name, root, runtime: None, entry })
     }
 }
@@ -110,9 +116,11 @@ fn installed(cwd: &str, name: &str) -> Option<String> {
 
 fn unique(name: &str, hits: impl Iterator<Item = String>) -> Result<Option<String>> {
     let mut files: BTreeSet<_> = hits.collect();
+
     if files.len() > 1 {
         bail!("ambiguous package {name:?}: {}", files.into_iter().collect::<Vec<_>>().join(", "));
     }
+
     Ok(files.pop_first())
 }
 
@@ -121,9 +129,11 @@ fn dependencies(cwd: &str) -> Vec<String> {
     let Ok(items) = fs::read_dir(Path::new(cwd).join("node_modules")) else {
         return dirs;
     };
+
     for item in items.flatten() {
         let name = item.file_name();
         let name = name.to_string_lossy();
+
         if name.starts_with('@') {
             if let Ok(children) = fs::read_dir(item.path()) {
                 dirs.extend(children.flatten().map(|p| real(&p.path())));
@@ -132,5 +142,6 @@ fn dependencies(cwd: &str) -> Vec<String> {
             dirs.push(real(&item.path()));
         }
     }
+
     dirs
 }
