@@ -96,9 +96,18 @@ fn list(s: &mut Session) -> String {
 pub(super) struct Args {
     /// Target package (`pkg`, `@scope/pkg`, `pkg/subpath`).
     pkg: String,
+
+    /// List package entry points instead of exported symbols.
+    #[arg(long)]
+    entries: bool,
 }
 
 pub(super) fn run(args: Args) -> Result<bool> {
+    if args.entries {
+        let entries = Package::entries(&args.pkg)?;
+        writeln!(io::stdout(), "{}", entries.join("\n"))?;
+        return Ok(true);
+    }
     let mut session = Session::open(Package::locate(&args.pkg)?)?;
     writeln!(io::stdout(), "{}", list(&mut session))?;
     Ok(true)

@@ -3,7 +3,7 @@ use {
     anyhow::{Context as _, Result, anyhow, bail},
     std::{cell::OnceCell, sync::Arc},
     tsrs_ast::{Node, Symbol},
-    tsrs_compiler::{CheckerHandle, Context, Program, ProgramOptions, new_cached_fs_compiler_host, new_program},
+    tsrs_compiler::{CheckerHandle, CompilerHost, Context, Program, ProgramOptions, new_cached_fs_compiler_host, new_program},
     tsrs_core::{
         CompilerOptions, JsxEmit, ModuleKind, ModuleResolutionKind, P, ScriptTarget, Tristate,
         tspath::{ComparePathsOptions, is_declaration_file_name},
@@ -66,6 +66,11 @@ fn config(root: &str, entry: &str) -> Result<ParsedCommandLine> {
     }))
 }
 
+pub(super) fn compiler_host(root: &str) -> Arc<dyn CompilerHost> {
+    let fs = Arc::new(bundled::wrap_fs(osvfs::fs()));
+    new_cached_fs_compiler_host(root, fs, &bundled::default_lib_path(), None, None, None)
+}
+
 /// All symbols and types in a query belong to the same checker.
 pub struct Session {
     pub name: String,
@@ -80,8 +85,7 @@ impl Session {
     pub fn open(package: Package) -> Result<Self> {
         let entry = package.entry()?;
         let options = config(&package.root, entry)?;
-        let fs = Arc::new(bundled::wrap_fs(osvfs::fs()));
-        let host = new_cached_fs_compiler_host(&package.root, fs, &bundled::default_lib_path(), None, None, None);
+        let host = compiler_host(&package.root);
         let context = Context::default();
         let program = new_program(&context, ProgramOptions::new(P::new(options), host)).map_err(|e| anyhow!(e.to_string()))?;
         let file = program.get_source_file(entry).with_context(|| format!("cannot load {entry}"))?;

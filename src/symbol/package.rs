@@ -1,7 +1,8 @@
 use {
-    super::session::{Host, defaults},
+    super::session::{Host, compiler_host, defaults},
     anyhow::{Context, Result, bail, ensure},
-    std::{collections::BTreeSet, env, fs, path::Path},
+    std::{cell::LazyCell, collections::BTreeSet, env, fs, path::Path},
+    tsrs_ast::{SourceFileParseOptions, is_external_module},
     tsrs_core::{
         ModuleKind,
         tspath::{has_ts_file_extension, normalize_slashes},
@@ -18,6 +19,46 @@ pub struct Package {
 }
 
 impl Package {
+    pub fn entries(name: &str) -> Result<Vec<String>> {
+        ensure!(parse_package_name(name).1.is_empty(), "--entries requires a package name without a subpath");
+        let package = Self::locate(name)?;
+        let entries = package.discover()?;
+        ensure!(!entries.is_empty(), "no TypeScript entries for {name:?}");
+        Ok(entries)
+    }
+
+    fn discover(&self) -> Result<Vec<String>> {
+        let cwd = real(&env::current_dir()?);
+        let host = Host(&cwd);
+        let resolver = new_resolver(ResolverOptions::new(&host, defaults()));
+        let mut names = BTreeSet::new();
+        if self.entry.is_some() {
+            names.insert(self.name.clone());
+        }
+        if let Some(scope) = resolver.get_package_scope_for_path(&self.root)
+            && let Some(entries) = resolver.get_entrypoints_from_package_json_info(scope, &self.name, false)
+        {
+            names.extend(entries.into_iter().map(|entry| entry.module_specifier));
+        }
+
+        let compiler = compiler_host(&self.root);
+        // Only retry importers that can see this package, once per distinct installation.
+        let dirs: LazyCell<Vec<String>, _> = LazyCell::new(|| {
+            let mut seen = BTreeSet::new();
+            dependencies(&cwd).into_iter().filter(|dir| installed(dir, &self.name).is_some_and(|p| seen.insert(p))).collect()
+        });
+        // Recheck conditions and wildcard exclusions before parsing each entry in isolation.
+        names.retain(|name| {
+            let file = resolve(&resolver, name, &cwd)
+                .or_else(|| unique(name, dirs.iter().filter_map(|dir| resolve(&resolver, name, dir))).ok().flatten());
+            let Some(file_name) = file else { return false };
+            has_ts_file_extension(&file_name)
+                && Path::new(&file_name).starts_with(&self.root)
+                && compiler.get_source_file(SourceFileParseOptions { file_name, ..Default::default() }).is_some_and(is_external_module)
+        });
+        Ok(names.into_iter().collect())
+    }
+
     pub fn directory(&self) -> &str {
         self.runtime.as_deref().unwrap_or(&self.root)
     }
