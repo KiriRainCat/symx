@@ -94,7 +94,7 @@ fn list(s: &mut Session) -> String {
 
 #[derive(clap::Args)]
 pub(super) struct Args {
-    /// Target package (`pkg`, `@scope/pkg`, `pkg/subpath`) or a local path.
+    /// Target package (`pkg`, `@scope/pkg`, `pkg/subpath`).
     pkg: String,
 }
 

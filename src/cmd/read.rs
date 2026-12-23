@@ -123,7 +123,7 @@ fn intersection_owner(s: &mut Session, part: P<Node>) -> Option<P<Symbol>> {
 
 #[derive(clap::Args)]
 pub(super) struct Args {
-    /// Target package (`pkg`, `@scope/pkg`, `pkg/subpath`) or a local path.
+    /// Target package (`pkg`, `@scope/pkg`, `pkg/subpath`).
     pkg: String,
 
     /// Symbol names or dotted paths such as Button.Props.

@@ -1678,8 +1678,6 @@ dependencies = [
  "anyhow",
  "clap",
  "self_update",
- "serde",
- "serde_json",
  "tsrs_ast",
  "tsrs_checker",
  "tsrs_compiler",

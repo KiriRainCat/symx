@@ -1,22 +1,14 @@
 use {
     super::session::{Host, defaults},
     anyhow::{Context, Result, bail, ensure},
-    serde::Deserialize,
     std::{collections::BTreeSet, env, fs, path::Path},
     tsrs_core::{
         ModuleKind,
-        tspath::{has_ts_file_extension, is_declaration_file_name, normalize_slashes},
+        tspath::{has_ts_file_extension, normalize_slashes},
     },
     tsrs_module::{Resolver, ResolverOptions, new_resolver, parse_package_name},
     tsrs_vfs::osvfs,
 };
-
-#[derive(Deserialize)]
-struct Manifest {
-    name: Option<String>,
-    types: Option<String>,
-    typings: Option<String>,
-}
 
 pub struct Package {
     pub(super) name: String,
@@ -35,21 +27,18 @@ impl Package {
     }
 
     pub fn locate(request: &str) -> Result<Self> {
-        let cwd = real(&env::current_dir()?);
-        let host = Host(&cwd);
-        let resolver = new_resolver(ResolverOptions::new(&host, defaults()));
-
-        if request.starts_with('.') || Path::new(request).is_absolute() {
-            let root = real(&Path::new(&cwd).join(request));
-            return Self::local(root, &resolver);
-        }
-
         let (name, subpath) = parse_package_name(request);
         ensure!(
-            !name.is_empty() && (!name.starts_with('@') || name.contains('/')) && !request.split('/').any(|s| matches!(s, "" | "." | "..")),
+            !request.starts_with(['.', '#'])
+                && !request.contains(['\\', ':'])
+                && (!name.starts_with('@') || (name.contains('/') && !name.starts_with("@/")))
+                && !request.split('/').any(|s| matches!(s, "" | "." | "..")),
             "invalid package specifier {request:?}"
         );
 
+        let cwd = real(&env::current_dir()?);
+        let host = Host(&cwd);
+        let resolver = new_resolver(ResolverOptions::new(&host, defaults()));
         let mut directory = installed(&cwd, name);
         let mut file = resolve(&resolver, request, &cwd);
 
@@ -82,26 +71,6 @@ impl Package {
         let entry = file.filter(|file| has_ts_file_extension(file));
 
         Ok(Self { name: request.to_string(), root, runtime, entry })
-    }
-
-    fn local(root: String, resolver: &dyn Resolver) -> Result<Self> {
-        let manifest_path = format!("{root}/package.json");
-        let manifest: Manifest =
-            serde_json::from_str(&fs::read_to_string(&manifest_path).with_context(|| format!("cannot read {manifest_path}"))?)
-                .with_context(|| format!("invalid {manifest_path}"))?;
-
-        let name = manifest.name.unwrap_or_else(|| root.clone());
-        let source =
-            ["ts", "tsx", "mts", "cts"].into_iter().map(|ext| format!("{root}/src/index.{ext}")).find(|file| Path::new(file).is_file());
-
-        let entry = source
-            .or_else(|| resolve(resolver, &name, &root).filter(|file| is_declaration_file_name(file) && Path::new(file).starts_with(&root)))
-            .or_else(|| {
-                let file = Path::new(&root).join(manifest.types.or(manifest.typings)?);
-                file.is_file().then(|| real(&file))
-            });
-
-        Ok(Self { name, root, runtime: None, entry })
     }
 }
 
