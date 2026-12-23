@@ -31,9 +31,10 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
             }
             target
         }
-        None => local(s, root)?.ok_or_else(|| anyhow!("{address:?} not found in {}", s.name))?,
+        None => local(s, root)?.ok_or_else(|| anyhow!("symbol {root:?} not found in {}", s.name))?,
     };
     let mut symbols = vec![symbol];
+    let mut parent_len = root.len();
     for part in parts {
         let mut next = Vec::new();
         for sym in symbols {
@@ -45,8 +46,10 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
             }
         }
         if next.is_empty() {
-            bail!("{address:?} not found in {}", s.name);
+            let parent = &address[..parent_len];
+            bail!("member {part:?} not found on {parent:?} in {}", s.name);
         }
+        parent_len += 1 + part.len();
         symbols = next;
     }
     Ok(Resolved { address, exported: export.is_some(), symbols })

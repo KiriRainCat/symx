@@ -31,7 +31,7 @@ impl Package {
     }
 
     pub(super) fn entry(&self) -> Result<&str> {
-        self.entry.as_deref().with_context(|| format!("no declaration or source entry for {} ({})", self.name, self.root))
+        self.entry.as_deref().with_context(|| format!("no declaration or source entry for {:?}", self.name))
     }
 
     pub fn locate(request: &str) -> Result<Self> {
@@ -62,13 +62,12 @@ impl Package {
             }
         }
 
-        ensure!(file.is_some() || subpath.is_empty(), "cannot resolve package subpath {request:?} from {cwd}");
+        if file.is_none() && !subpath.is_empty() && (directory.is_some() || resolve(&resolver, name, &cwd).is_some()) {
+            bail!("cannot resolve entry {request:?} from {cwd}");
+        }
 
-        let root = file
-            .as_deref()
-            .and_then(owner)
-            .or(directory.clone())
-            .with_context(|| format!("cannot resolve package {request:?} from {cwd}"))?;
+        let root =
+            file.as_deref().and_then(owner).or(directory.clone()).with_context(|| format!("cannot resolve package {name:?} from {cwd}"))?;
 
         let runtime = if root.contains("/node_modules/@types/") && !name.starts_with("@types/") { directory } else { None };
         let entry = file.filter(|file| is_declaration_file_name(file));
