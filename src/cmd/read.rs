@@ -9,7 +9,7 @@ use {
     tsrs_core::P,
 };
 
-fn read(s: &mut Session, resolved: &Resolved) -> Result<String> {
+fn read(s: &mut Session, resolved: &Resolved, batch: bool) -> Result<String> {
     let name = resolved.address.rsplit('.').next().unwrap();
     let name = if name == "default" { resolved.symbols[0].name() } else { name };
 
@@ -38,7 +38,7 @@ fn read(s: &mut Session, resolved: &Resolved) -> Result<String> {
     ensure!(!sections.is_empty(), "no declaration for {:?}", resolved.address);
     let mut output = String::new();
 
-    if resolved.address.contains('.') {
+    if batch || resolved.address.contains('.') {
         output.push_str(&format!("// {}\n", resolved.address));
     }
 
@@ -133,8 +133,9 @@ pub(super) struct Args {
 
 pub(super) fn run(args: Args) -> Result<bool> {
     let mut session = Session::open(Package::locate(&args.pkg)?)?;
+    let batch = args.symbols.len() > 1;
     super::batch(args.symbols, |address| {
         let resolved = resolve(&mut session, address)?;
-        read(&mut session, &resolved)
+        read(&mut session, &resolved, batch)
     })
 }
