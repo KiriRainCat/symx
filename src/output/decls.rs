@@ -2,7 +2,8 @@ use {
     super::{jsdoc, print},
     crate::symbol::Session,
     tsrs_ast::{Kind, Node, NodeFlags, Symbol, SymbolFlags as F, get_source_file_of_node},
-    tsrs_core::P,
+    tsrs_core::{LanguageVariant, P},
+    tsrs_scanner::is_identifier_text,
 };
 
 /// Render a symbol's own declarations, including merged types and values.
@@ -80,11 +81,12 @@ fn property(s: &mut Session, symbol: P<Symbol>, node: P<Node>, name: &str) -> St
         return print::inline(s, node);
     }
 
-    let ty = if optional { s.checker.remove_missing_or_undefined_type_exported(ty) } else { ty };
+    let ty = if optional && ty.is_union() { s.checker.remove_missing_or_undefined_type_exported(ty) } else { ty };
     let optional = if optional { "?" } else { "" };
     let readonly = if readonly { "readonly " } else { "" };
 
     let text = print::inferred(s, ty, node);
+    let name = if is_identifier_text(name, LanguageVariant::Standard) { name.to_owned() } else { format!("{name:?}") };
     format!("{readonly}{name}{optional}: {text};")
 }
 
