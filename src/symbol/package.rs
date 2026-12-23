@@ -5,7 +5,7 @@ use {
     std::{collections::BTreeSet, env, fs, path::Path},
     tsrs_core::{
         ModuleKind,
-        tspath::{is_declaration_file_name, normalize_slashes},
+        tspath::{has_ts_file_extension, is_declaration_file_name, normalize_slashes},
     },
     tsrs_module::{Resolver, ResolverOptions, new_resolver, parse_package_name},
     tsrs_vfs::osvfs,
@@ -70,7 +70,7 @@ impl Package {
             file.as_deref().and_then(owner).or(directory.clone()).with_context(|| format!("cannot resolve package {name:?} from {cwd}"))?;
 
         let runtime = if root.contains("/node_modules/@types/") && !name.starts_with("@types/") { directory } else { None };
-        let entry = file.filter(|file| is_declaration_file_name(file));
+        let entry = file.filter(|file| has_ts_file_extension(file));
 
         Ok(Self { name: request.to_string(), root, runtime, entry })
     }
