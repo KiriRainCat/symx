@@ -132,7 +132,7 @@ pub(super) struct Args {
 }
 
 pub(super) fn run(args: Args) -> Result<bool> {
-    let mut session = Session::open(Package::locate(&args.pkg)?)?;
+    let mut session = Session::open(Package::locate(&args.pkg)?, &args.symbols)?;
     let batch = args.symbols.len() > 1;
     super::batch(args.symbols, |address| {
         let resolved = resolve(&mut session, address)?;

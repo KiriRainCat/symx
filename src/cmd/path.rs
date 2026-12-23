@@ -50,6 +50,6 @@ pub(super) fn run(args: Args) -> Result<bool> {
         return Ok(true);
     }
 
-    let mut session = Session::open(package)?;
+    let mut session = Session::open(package, &args.symbols)?;
     super::batch(args.symbols, |address| locations(&resolve(&mut session, address)?))
 }

@@ -1,5 +1,5 @@
 use {
-    super::{Session, imports},
+    super::{Session, generic, imports},
     anyhow::{Result, anyhow, bail, ensure},
     std::collections::BTreeSet,
     tsrs_ast::{Symbol, SymbolFlags as Flags},
@@ -14,28 +14,19 @@ pub struct Resolved<'a> {
 }
 
 pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
-    ensure!(!address.split('.').any(str::is_empty), "invalid symbol address {address:?}");
-    let mut parts = address.split('.');
-    let root = parts.next().unwrap();
-    let mut export = s.checker.try_get_member_in_module_exports_and_properties(root, s.module);
-    if root == "default" && export.is_none() {
-        export = s.module.exports().and_then(|table| table.lookup("export="));
-    }
-    let symbol = match export {
-        Some(sym) => {
-            let target = s.checker.skip_alias(sym);
-            if target.declarations().is_empty()
-                && let Some(source) = imports::origin(s, sym)
-            {
-                bail!("cannot resolve {root:?} re-exported from {source:?} in {}", s.name);
-            }
-            target
-        }
-        None => local(s, root)?.ok_or_else(|| anyhow!("symbol {root:?} not found in {}", s.name))?,
+    let (root, tail) = generic::split(address).unwrap_or_else(|| address.split_at(address.find('.').unwrap_or(address.len())));
+    ensure!(!root.is_empty() && (tail.is_empty() || tail.starts_with('.')), "invalid symbol address {address:?}");
+    let (symbol, exported) = if root.contains('<') {
+        let instance = generic::instance(s, root).map_err(|e| anyhow!("{address}: {e}"))?;
+        ensure!(!tail.is_empty(), "expected a member after {root:?}");
+        (instance, true)
+    } else {
+        root_symbol(s, root)?
     };
     let mut symbols = vec![symbol];
     let mut parent_len = root.len();
-    for part in parts {
+    for part in tail.split('.').skip(1) {
+        ensure!(!part.is_empty(), "invalid symbol address {address:?}");
         let mut next = Vec::new();
         for sym in symbols {
             for member in members_named(s, sym, part).into_iter().flatten() {
@@ -52,7 +43,27 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
         parent_len += 1 + part.len();
         symbols = next;
     }
-    Ok(Resolved { address, exported: export.is_some(), symbols })
+    Ok(Resolved { address, exported, symbols })
+}
+
+fn root_symbol(s: &mut Session, root: &str) -> Result<(P<Symbol>, bool)> {
+    let mut export = s.checker.try_get_member_in_module_exports_and_properties(root, s.module);
+    if root == "default" && export.is_none() {
+        export = s.module.exports().and_then(|table| table.lookup("export="));
+    }
+    let symbol = match export {
+        Some(sym) => {
+            let target = s.checker.skip_alias(sym);
+            if target.declarations().is_empty()
+                && let Some(source) = imports::origin(s, sym)
+            {
+                bail!("cannot resolve {root:?} re-exported from {source:?} in {}", s.name);
+            }
+            target
+        }
+        None => local(s, root)?.ok_or_else(|| anyhow!("symbol {root:?} not found in {}", s.name))?,
+    };
+    Ok((symbol, export.is_some()))
 }
 
 fn members_named(s: &mut Session, sym: P<Symbol>, name: &str) -> [Option<P<Symbol>>; 3] {

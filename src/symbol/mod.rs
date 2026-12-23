@@ -1,3 +1,4 @@
+mod generic;
 pub mod imports;
 mod package;
 mod resolve;

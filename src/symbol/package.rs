@@ -41,7 +41,7 @@ impl Package {
             names.extend(entries.into_iter().map(|entry| entry.module_specifier));
         }
 
-        let compiler = compiler_host(&self.root);
+        let compiler = compiler_host(&self.root, Default::default());
         // Only retry importers that can see this package, once per distinct installation.
         let dirs: LazyCell<Vec<String>, _> = LazyCell::new(|| {
             let mut seen = BTreeSet::new();

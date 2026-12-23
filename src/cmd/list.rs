@@ -108,7 +108,7 @@ pub(super) fn run(args: Args) -> Result<bool> {
         writeln!(io::stdout(), "{}", entries.join("\n"))?;
         return Ok(true);
     }
-    let mut session = Session::open(Package::locate(&args.pkg)?)?;
+    let mut session = Session::open(Package::locate(&args.pkg)?, &[])?;
     writeln!(io::stdout(), "{}", list(&mut session))?;
     Ok(true)
 }
