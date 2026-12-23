@@ -1,7 +1,7 @@
 use {
     super::{jsdoc, print},
     crate::symbol::Session,
-    tsrs_ast::{Kind, ModifierFlags, Node, NodeFlags, Symbol, SymbolFlags as F, get_source_file_of_node},
+    tsrs_ast::{Kind, Node, NodeFlags, Symbol, SymbolFlags as F, get_source_file_of_node},
     tsrs_core::P,
 };
 
@@ -11,6 +11,9 @@ pub fn declarations(s: &mut Session, symbol: P<Symbol>, name: &str) -> Vec<Strin
     let nodes = symbol.declarations();
 
     let Some(&first) = nodes.first() else {
+        if flags.intersects(F::Property) {
+            return vec![property(s, symbol, s.module.declarations()[0], name)];
+        }
         return Vec::new();
     };
 
@@ -65,19 +68,21 @@ fn prepend_doc(nodes: &[P<Node>], text: &mut String) {
 
 fn property(s: &mut Session, symbol: P<Symbol>, node: P<Node>, name: &str) -> String {
     let ty = s.checker.get_type_of_symbol_exported(symbol);
+    let optional = symbol.flags().intersects(F::Optional);
+    let readonly = s.checker.is_readonly_symbol_exported(symbol);
 
     if node.kind() == Kind::PropertySignature
         && let Some(original) = s.checker.get_symbol_of_declaration_exported(node)
+        && original.flags().intersects(F::Optional) == optional
+        && s.checker.is_readonly_symbol_exported(original) == readonly
         && s.checker.get_type_of_symbol_exported(original) == ty
     {
         return print::inline(s, node);
     }
 
-    let optional = symbol.flags().intersects(F::Optional);
-
     let ty = if optional { s.checker.remove_missing_or_undefined_type_exported(ty) } else { ty };
     let optional = if optional { "?" } else { "" };
-    let readonly = if node.modifier_flags().intersects(ModifierFlags::Readonly) { "readonly " } else { "" };
+    let readonly = if readonly { "readonly " } else { "" };
 
     let text = print::inferred(s, ty, node);
     format!("{readonly}{name}{optional}: {text};")
