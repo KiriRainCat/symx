@@ -1,6 +1,6 @@
 # symx
 
-A CLI for exploring TypeScript APIs in local packages and installed dependencies.
+A CLI for exploring TypeScript APIs in installed dependencies and workspace packages.
 
 See the [use-symx skill](.agents/skills/use-symx/SKILL.md) for coding agents.
 
@@ -14,7 +14,7 @@ cargo install --locked --git https://github.com/KiriRainCat/symx
 
 ## Get Started
 
-Inspect Button props in a project with `@base-ui/react` installed.
+Run from the consuming package and use the package name or subpath from your import.
 
 ```sh
 symx list @base-ui/react | rg 'Button'
@@ -23,7 +23,13 @@ symx read @base-ui/react Button.Props.nativeButton
 symx path @base-ui/react Button
 ```
 
-For local packages, use `.` or a directory path.
+In a monorepo, query a shared workspace package from the app that uses it.
+
+```sh
+cd apps/web
+symx list @repo/ui
+symx read @repo/ui Button
+```
 
 ## Development
 
