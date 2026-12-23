@@ -64,7 +64,20 @@ impl Package {
     }
 
     pub(super) fn entry(&self) -> Result<&str> {
-        self.entry.as_deref().with_context(|| format!("no declaration or source entry for {:?}", self.name))
+        if let Some(entry) = &self.entry {
+            return Ok(entry);
+        }
+
+        let name = &self.name;
+        if parse_package_name(name).1.is_empty() {
+            let entries = self.discover()?;
+            match entries.len() {
+                0 => {}
+                1..=8 => bail!("no TypeScript root entry for {name:?}\n\nAvailable entries:\n  {}", entries.join("\n  ")),
+                count => bail!("no TypeScript root entry for {name:?}\nhint: use `symx list {name} --entries` to discover {count} entries"),
+            }
+        }
+        bail!("no declaration or source entry for {name:?}")
     }
 
     pub fn locate(request: &str) -> Result<Self> {
