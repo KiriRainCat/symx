@@ -22,7 +22,7 @@ sort_commits = "oldest"
 # Match breaking changes first so internal commit types cannot hide them.
 commit_parsers = [
   { field = "breaking", pattern = "true", group = "<!-- 0 -->破坏性变更" },
-  { message = '^feat\b', group = "<!-- 1 -->新增" },
+  { message = '^feat\b', group = "<!-- 1 -->功能" },
   { message = '^fix\b', group = "<!-- 2 -->修复" },
   { message = '^perf\b', group = "<!-- 3 -->优化" },
   { message = '^refactor\b', group = "<!-- 4 -->重构" },

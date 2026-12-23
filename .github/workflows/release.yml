@@ -4,6 +4,10 @@ permissions: {}
 on:
   push: { tags: ["v[0-9]+.*"] }
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ${{ matrix.os }}
@@ -19,7 +23,7 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        with: { submodules: recursive }
+        with: { submodules: recursive, persist-credentials: false }
 
       - run: rustup target add ${{ matrix.target }}
       - run: cargo build --release --locked --target ${{ matrix.target }}
