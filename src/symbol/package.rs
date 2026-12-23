@@ -62,6 +62,15 @@ impl Package {
             }
         }
 
+        if file.is_none()
+            && directory.is_none()
+            && let Some(scope) = resolver.get_package_scope_for_path(&cwd)
+            && let Some(manifest) = scope.contents
+            && manifest.name.get_value().is_some_and(|current| current == name)
+        {
+            directory = Some(scope.package_directory.to_owned());
+        }
+
         if file.is_none() && !subpath.is_empty() && (directory.is_some() || resolve(&resolver, name, &cwd).is_some()) {
             bail!("cannot resolve entry {request:?} from {cwd}");
         }
