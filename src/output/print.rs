@@ -53,11 +53,11 @@ fn emit(s: &mut Session, input: Input, context: P<Node>, inline: bool) -> String
 }
 
 pub fn instance(s: &mut Session, ty: P<Type>, expr: &str) -> String {
+    const LIMIT: usize = 1024;
     let context = s.module.declarations()[0];
     let name = expr.split_once('<').unwrap().0.trim().rsplit('.').next().unwrap();
     let result = ty.alias().and_then(|alias| alias.symbol()).or_else(|| ty.symbol());
     if result.is_some_and(|symbol| symbol.name() == name) {
-        const LIMIT: usize = 1024;
         let verbosity = P::new(VerbosityContext::default());
         verbosity.level.set(1);
         verbosity.max_truncation_length.set(LIMIT);
@@ -66,7 +66,11 @@ pub fn instance(s: &mut Session, ty: P<Type>, expr: &str) -> String {
             return expanded;
         }
     }
-    inferred(s, ty, context)
+    let text = inferred(s, ty, context);
+    if text.len() > LIMIT || text.contains("node_modules/") {
+        return s.checker.type_to_string_exported(ty);
+    }
+    text
 }
 
 pub(super) fn signature(s: &mut Session, sig: P<Signature>, context: P<Node>) -> String {
