@@ -9,6 +9,7 @@ use {
 pub struct Resolved<'a> {
     pub address: &'a str,
     pub exported: bool,
+    pub instance: bool,
     // A callable property and its namespace can be separate symbols.
     pub symbols: Vec<P<Symbol>>,
 }
@@ -18,7 +19,6 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
     ensure!(!root.is_empty() && (tail.is_empty() || tail.starts_with('.')), "invalid symbol address {address:?}");
     let (symbol, exported) = if root.contains('<') {
         let instance = generic::instance(s, root).map_err(|e| anyhow!("{address}: {e}"))?;
-        ensure!(!tail.is_empty(), "expected a member after {root:?}");
         (instance, true)
     } else {
         root_symbol(s, root)?
@@ -43,7 +43,7 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
         parent_len += 1 + part.len();
         symbols = next;
     }
-    Ok(Resolved { address, exported, symbols })
+    Ok(Resolved { address, exported, instance: tail.is_empty() && root.contains('<'), symbols })
 }
 
 fn root_symbol(s: &mut Session, root: &str) -> Result<(P<Symbol>, bool)> {

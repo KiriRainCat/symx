@@ -1,6 +1,6 @@
 use {
     crate::{
-        output::{declarations, indent, member},
+        output::{declarations, indent, instance, member},
         symbol::{Package, Resolved, Session, resolve},
     },
     anyhow::{Result, ensure},
@@ -10,6 +10,10 @@ use {
 };
 
 fn read(s: &mut Session, resolved: &Resolved, batch: bool) -> Result<String> {
+    if resolved.instance {
+        let ty = s.checker.get_type_of_symbol_exported(resolved.symbols[0]);
+        return Ok(format!("// {}\n{}", resolved.address, instance(s, ty, resolved.address)));
+    }
     let name = resolved.address.rsplit('.').next().unwrap();
     let name = if name == "default" { resolved.symbols[0].name() } else { name };
 
@@ -126,7 +130,7 @@ pub(super) struct Args {
     /// Target package (`pkg`, `@scope/pkg`, `pkg/subpath`).
     pkg: String,
 
-    /// Symbol names or dotted paths such as Button.Props.
+    /// Symbols, generic types or members such as Button.Props or ComponentProps<"button">.type.
     #[arg(required = true, value_name = "SYM")]
     symbols: Vec<String>,
 }

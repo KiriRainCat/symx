@@ -16,6 +16,7 @@ fn location(node: P<Node>) -> Option<String> {
 }
 
 fn locations(resolved: &Resolved) -> Result<String> {
+    ensure!(!resolved.instance, "expected a member after {:?}", resolved.address);
     let mut lines = Vec::new();
 
     for &symbol in &resolved.symbols {
@@ -37,7 +38,7 @@ pub(super) struct Args {
     /// Target package (`pkg`, `@scope/pkg`, `pkg/subpath`).
     pkg: String,
 
-    /// Symbol names or dotted paths such as Button.Props.
+    /// Symbols or members, including generic members such as ComponentProps<"button">.type.
     #[arg(value_name = "SYM")]
     symbols: Vec<String>,
 }

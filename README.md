@@ -23,6 +23,14 @@ symx read @base-ui/react Button.Props.nativeButton
 symx path @base-ui/react Button
 ```
 
+Quote generic expressions in the shell. Use `read` for the resulting type or a member, and `path` for a member's original declaration.
+
+```sh
+symx read react 'Pick<ComponentProps<"button">, "type" | "disabled">'
+symx read react 'ComponentProps<"button">.type'
+symx path react 'ComponentProps<"button">.type'
+```
+
 In a monorepo, query a shared workspace package from the app that uses it.
 
 ```sh

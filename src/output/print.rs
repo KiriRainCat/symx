@@ -2,7 +2,7 @@ use {
     crate::symbol::{Session, imports},
     std::cell::RefCell,
     tsrs_ast::{Kind, Node, get_source_file_of_node},
-    tsrs_checker::{Flags, Signature, Type, new_node_builder_ex},
+    tsrs_checker::{Flags, Signature, Type, TypeFormatFlags, VerbosityContext, new_node_builder_ex},
     tsrs_core::P,
     tsrs_printer::{EmitFlags, PrinterOptions, get_single_line_string_writer, new_emit_context, new_printer, new_text_writer},
 };
@@ -50,6 +50,23 @@ fn emit(s: &mut Session, input: Input, context: P<Node>, inline: bool) -> String
 
     printer.write(updated, get_source_file_of_node(context), &mut *writer, None);
     writer.string().trim().to_string()
+}
+
+pub fn instance(s: &mut Session, ty: P<Type>, expr: &str) -> String {
+    let context = s.module.declarations()[0];
+    let name = expr.split_once('<').unwrap().0.trim().rsplit('.').next().unwrap();
+    let result = ty.alias().and_then(|alias| alias.symbol()).or_else(|| ty.symbol());
+    if result.is_some_and(|symbol| symbol.name() == name) {
+        const LIMIT: usize = 1024;
+        let verbosity = P::new(VerbosityContext::default());
+        verbosity.level.set(1);
+        verbosity.max_truncation_length.set(LIMIT);
+        let expanded = s.checker.type_to_string_ex_exported(ty, Some(context), TypeFormatFlags::InTypeAlias, Some(verbosity));
+        if !verbosity.truncated.get() && expanded.len() <= LIMIT && !expanded.contains("node_modules/") {
+            return expanded;
+        }
+    }
+    inferred(s, ty, context)
 }
 
 pub(super) fn signature(s: &mut Session, sig: P<Signature>, context: P<Node>) -> String {
