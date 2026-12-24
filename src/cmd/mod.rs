@@ -5,7 +5,7 @@ mod read;
 
 use {
     anyhow::Result,
-    clap::Parser,
+    clap::{Parser, error::ErrorKind},
     std::io::{self, Write},
 };
 
@@ -51,12 +51,20 @@ enum Cli {
 
 /// Returns false if any requested symbol failed.
 pub fn dispatch() -> Result<bool> {
-    let success = match Cli::parse() {
-        Cli::Upgrade => return upg::run(),
-        Cli::List(args) => list::run(args),
-        Cli::Path(args) => path::run(args),
-        Cli::Read(args) => read::run(args),
-    }?;
+    let success = match Cli::try_parse() {
+        Ok(Cli::Upgrade) => return upg::run(),
+        Ok(Cli::List(args)) => list::run(args)?,
+        Ok(Cli::Path(args)) => path::run(args)?,
+        Ok(Cli::Read(args)) => read::run(args)?,
+
+        // Run the upgrade check on `--version` calls as well.
+        Err(error) if error.kind() == ErrorKind::DisplayVersion => {
+            error.print()?;
+            true
+        }
+
+        Err(error) => error.exit(),
+    };
 
     if success {
         let _ = upg::check();

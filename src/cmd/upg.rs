@@ -57,7 +57,7 @@ fn latest(builder: &github::UpdateBuilder) -> Result<Option<Release>> {
     Ok(None)
 }
 
-/// Best-effort reminder after an interactive query.
+/// Best-effort reminder after an interactive query or version request.
 pub(super) fn check() -> Result<()> {
     if cfg!(debug_assertions) || !interactive() {
         return Ok(());
