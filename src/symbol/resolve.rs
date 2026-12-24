@@ -1,7 +1,7 @@
 use {
-    super::{Session, generic, imports},
+    super::{Session, generic, imports, package::subpath_hint},
     anyhow::{Result, anyhow, bail, ensure},
-    std::collections::BTreeSet,
+    std::{collections::BTreeSet, fmt},
     tsrs_ast::{Symbol, SymbolFlags as Flags},
     tsrs_core::P,
 };
@@ -46,6 +46,19 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
     Ok(Resolved { address, exported, instance: tail.is_empty() && root.contains('<'), symbols })
 }
 
+#[derive(Debug)]
+pub struct MissingSymbol {
+    name: String,
+    package: String,
+    pub hint: Option<String>,
+}
+
+impl fmt::Display for MissingSymbol {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "symbol {:?} not found in {}", self.name, self.package)
+    }
+}
+
 fn root_symbol(s: &mut Session, root: &str) -> Result<(P<Symbol>, bool)> {
     let mut export = s.checker.try_get_member_in_module_exports_and_properties(root, s.module);
     if root == "default" && export.is_none() {
@@ -61,7 +74,10 @@ fn root_symbol(s: &mut Session, root: &str) -> Result<(P<Symbol>, bool)> {
             }
             target
         }
-        None => local(s, root)?.ok_or_else(|| anyhow!("symbol {root:?} not found in {}", s.name))?,
+        None => local(s, root)?.ok_or_else(|| {
+            let scope = s.program.get_package_json_info(&format!("{}/package.json", s.root));
+            anyhow!(MissingSymbol { name: root.into(), package: s.name.clone(), hint: subpath_hint(&s.name, scope) })
+        })?,
     };
     Ok((symbol, export.is_some()))
 }

@@ -4,6 +4,7 @@ mod path;
 mod read;
 
 use {
+    crate::symbol::MissingSymbol,
     anyhow::Result,
     clap::{Parser, error::ErrorKind},
     std::io::{self, Write},
@@ -13,6 +14,7 @@ fn batch(symbols: Vec<String>, mut render: impl FnMut(&str) -> Result<String>) -
     let mut stdout = io::stdout().lock();
     let mut success = true;
     let mut printed = false;
+    let mut hint = None;
 
     for symbol in symbols {
         match render(&symbol) {
@@ -25,11 +27,17 @@ fn batch(symbols: Vec<String>, mut render: impl FnMut(&str) -> Result<String>) -
             }
             Err(error) => {
                 eprintln!("symx: {error:#}");
+                if let Ok(missing) = error.downcast::<MissingSymbol>() {
+                    hint = missing.hint;
+                }
                 success = false;
             }
         }
     }
 
+    if let Some(hint) = hint {
+        eprintln!("{hint}");
+    }
     Ok(success)
 }
 
