@@ -4,10 +4,10 @@ use {
     std::{cell::LazyCell, collections::BTreeSet, env, fs, path::Path},
     tsrs_ast::{SourceFileParseOptions, is_external_module},
     tsrs_core::{
-        ModuleKind,
+        ModuleKind, P,
         tspath::{has_ts_file_extension, normalize_slashes},
     },
-    tsrs_module::{Resolver, ResolverOptions, new_resolver, parse_package_name},
+    tsrs_module::{Resolver, ResolverOptions, new_resolver, packagejson::InfoCacheEntry, parse_package_name},
     tsrs_vfs::osvfs,
 };
 
@@ -16,6 +16,22 @@ pub struct Package {
     pub(super) root: String,
     runtime: Option<String>,
     entry: Option<String>,
+}
+
+fn entries_hint(name: &str) -> String {
+    format!("hint: list entry points with `symx list {name} --entries`")
+}
+
+pub(super) fn subpath_hint(request: &str, scope: Option<P<InfoCacheEntry>>) -> Option<String> {
+    let exports = &scope?.contents?.exports;
+    if exports.is_subpaths() {
+        for (key, target) in exports.as_object() {
+            if key.starts_with("./") && key != "./package.json" && !target.is_falsy() {
+                return Some(entries_hint(parse_package_name(request).0));
+            }
+        }
+    }
+    None
 }
 
 impl Package {
@@ -74,7 +90,13 @@ impl Package {
             match entries.len() {
                 0 => {}
                 1..=8 => bail!("no TypeScript root entry for {name:?}\n\nAvailable entries:\n  {}", entries.join("\n  ")),
-                count => bail!("no TypeScript root entry for {name:?}\nhint: use `symx list {name} --entries` to discover {count} entries"),
+                count => bail!("no TypeScript root entry for {name:?} ({count} entries)\n{}", entries_hint(name)),
+            }
+        } else {
+            let host = Host(&self.root);
+            let resolver = new_resolver(ResolverOptions::new(&host, defaults()));
+            if let Some(hint) = subpath_hint(name, resolver.get_package_scope_for_path(&self.root)) {
+                bail!("no declaration or source entry for {name:?}\n{hint}");
             }
         }
         bail!("no declaration or source entry for {name:?}")
@@ -114,12 +136,19 @@ impl Package {
             directory = Some(scope.package_directory.to_owned());
         }
 
-        if file.is_none() && !subpath.is_empty() && (directory.is_some() || resolve(&resolver, name, &cwd).is_some()) {
-            bail!("cannot resolve entry {request:?} from {cwd}");
+        if file.is_none() && !subpath.is_empty() && directory.is_none() {
+            directory = resolve(&resolver, name, &cwd).as_deref().and_then(owner);
         }
 
         let root =
             file.as_deref().and_then(owner).or(directory.clone()).with_context(|| format!("cannot resolve package {name:?} from {cwd}"))?;
+
+        if file.is_none() && !subpath.is_empty() {
+            if let Some(hint) = subpath_hint(name, resolver.get_package_scope_for_path(&root)) {
+                bail!("cannot resolve entry {request:?} from {cwd}\n{hint}");
+            }
+            bail!("cannot resolve entry {request:?} from {cwd}");
+        }
 
         let runtime = if root.contains("/node_modules/@types/") && !name.starts_with("@types/") { directory } else { None };
         let entry = file.filter(|file| has_ts_file_extension(file));
