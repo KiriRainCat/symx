@@ -88,9 +88,11 @@ pub(super) fn check() -> Result<()> {
 }
 
 pub(super) fn run() -> Result<bool> {
+    eprintln!("Checking for updates...");
     let mut builder = updater();
 
     if let Some(release) = latest(&builder)? {
+        eprintln!("Downloading symx v{}...", release.version());
         let status = builder.release_tag(format!("v{}", release.version())).build()?.update()?;
         writeln!(io::stdout(), "Upgraded symx {VERSION} → {}", status.version())?;
     } else {
