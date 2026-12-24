@@ -1,9 +1,9 @@
 ---
 name: use-symx
-description: Use when looking up TypeScript exports, declarations, types, props, signatures, or JSDoc in installed dependencies or workspace packages.
+description: Use when exploring or debugging TypeScript APIs in dependencies or workspace packages, before searching node_modules or reading source.
 ---
 
-Prefer `symx` for cross-package API lookups, not implementation or runtime behavior.
+Check API declarations and JSDoc before reading dependency source.
 
 Run from the consuming package using the exact package name or subpath from the import.
 
@@ -19,4 +19,4 @@ Query members directly before tracing aliases or inheritance. Unexported symbols
 
 Generic expressions support public names from the same entry, built-in utility types, and `typeof` on exported values.
 
-Fall back to declarations or source when resolution fails or application-specific declaration augmentations matter.
+Fall back to source when declarations are insufficient or resolution fails.
