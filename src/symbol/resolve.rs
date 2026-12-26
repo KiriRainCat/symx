@@ -10,8 +10,8 @@ pub struct Resolved<'a> {
     pub address: &'a str,
     pub exported: bool,
     pub instance: bool,
-    // A callable property and its namespace can be separate symbols.
-    pub symbols: Vec<P<Symbol>>,
+    // Only the property of a callable value is attached, not its same-name namespace.
+    pub symbols: Vec<(P<Symbol>, bool)>,
 }
 
 pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
@@ -23,16 +23,16 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
     } else {
         root_symbol(s, root)?
     };
-    let mut symbols = vec![symbol];
+    let mut symbols = vec![(symbol, false)];
     let mut parent_len = root.len();
     for part in tail.split('.').skip(1) {
         ensure!(!part.is_empty(), "invalid symbol address {address:?}");
         let mut next = Vec::new();
-        for sym in symbols {
-            for member in members_named(s, sym, part).into_iter().flatten() {
+        for (sym, _) in symbols {
+            for (member, attached) in members_named(s, sym, part).into_iter().flatten() {
                 let member = s.checker.skip_alias(member);
-                if !next.contains(&member) {
-                    next.push(member);
+                if !next.iter().any(|&(seen, _)| seen == member) {
+                    next.push((member, attached));
                 }
             }
         }
@@ -82,13 +82,13 @@ fn root_symbol(s: &mut Session, root: &str) -> Result<(P<Symbol>, bool)> {
     Ok((symbol, export.is_some()))
 }
 
-fn members_named(s: &mut Session, sym: P<Symbol>, name: &str) -> [Option<P<Symbol>>; 3] {
+fn members_named(s: &mut Session, sym: P<Symbol>, name: &str) -> [Option<(P<Symbol>, bool)>; 3] {
     let c = &mut s.checker;
     let flags = sym.flags();
     let value = if flags.intersects(Flags::Value) {
         let ty = c.get_type_of_symbol_exported(sym);
         let ty = c.get_non_nullable_type(ty);
-        c.get_property_of_type_exported(ty, name)
+        c.get_property_of_type_exported(ty, name).map(|member| (member, !c.get_call_signatures(ty).is_empty()))
     } else {
         None
     };
@@ -100,7 +100,7 @@ fn members_named(s: &mut Session, sym: P<Symbol>, name: &str) -> [Option<P<Symbo
     } else {
         None
     };
-    [value, module, declared]
+    [value, module.map(|m| (m, false)), declared.map(|m| (m, false))]
 }
 
 fn local(s: &mut Session, name: &str) -> Result<Option<P<Symbol>>> {

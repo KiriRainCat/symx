@@ -11,19 +11,20 @@ use {
 };
 
 fn read(s: &mut Session, resolved: &Resolved, batch: bool) -> Result<String> {
+    let (primary, _) = resolved.symbols[0];
     if resolved.instance {
-        let ty = s.checker.get_type_of_symbol_exported(resolved.symbols[0]);
+        let ty = s.checker.get_type_of_symbol_exported(primary);
         return Ok(format!("// {}\n{}", resolved.address, instance(s, ty, resolved.address)));
     }
     let name = resolved.address.rsplit('.').next().unwrap();
-    let name = if name == "default" { resolved.symbols[0].name() } else { name };
+    let name = if name == "default" { primary.name() } else { name };
 
     let mut sections = Vec::new();
     let mut members = Vec::new();
     let mut seen = HashSet::new();
 
-    for &symbol in &resolved.symbols {
-        sections.extend(declarations(s, symbol, name, false));
+    for &(symbol, attached) in &resolved.symbols {
+        sections.extend(declarations(s, symbol, name, attached));
 
         for target in alias_targets(s, symbol) {
             sections.extend(declarations(s, target, target.name(), false));

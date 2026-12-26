@@ -19,7 +19,7 @@ fn locations(resolved: &Resolved) -> Result<String> {
     ensure!(!resolved.instance, "expected a member after {:?}", resolved.address);
     let mut lines = Vec::new();
 
-    for &symbol in &resolved.symbols {
+    for &(symbol, _) in &resolved.symbols {
         for &node in symbol.declarations() {
             if let Some(line) = location(node)
                 && !lines.contains(&line)
