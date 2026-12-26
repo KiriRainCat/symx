@@ -19,7 +19,7 @@ Query likely members directly before tracing aliases or inheritance.
 
 Batch related symbols in one `read` or `path` call. Partial failures retain successful results and exit 1.
 
-Unexported symbols are readable within loaded package files. A package marked `resolved indirectly` may not be directly importable.
+Unexported symbols are readable within loaded package files.
 
 Generic expressions support public names from the same entry, built-in utility types, and `typeof` on exported values.
 
