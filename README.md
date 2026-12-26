@@ -18,6 +18,7 @@ Run from the consuming package and use the package name or subpath from your imp
 
 ```sh
 symx list @base-ui/react | rg 'Button'
+symx list @base-ui/react Button.Props | rg -i 'disabled'
 symx read @base-ui/react Button Button.Props
 symx read @base-ui/react Button.Props.nativeButton
 symx path @base-ui/react Button

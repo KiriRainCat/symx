@@ -6,6 +6,6 @@ mod session;
 
 pub use {
     package::Package,
-    resolve::{MissingSymbol, Resolved, resolve},
+    resolve::{MissingSymbol, Resolved, member_names, resolve},
     session::Session,
 };

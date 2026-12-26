@@ -1,7 +1,7 @@
 use {
     crate::{
         output::{summary, variable_kind},
-        symbol::{Package, Session, imports},
+        symbol::{Package, Session, imports, member_names, resolve},
     },
     anyhow::Result,
     std::io::{self, Write},
@@ -97,6 +97,10 @@ pub(super) struct Args {
     /// Target package (`pkg`, `@scope/pkg`, `pkg/subpath`).
     pkg: String,
 
+    /// List direct member names of a symbol, nested member or generic instance.
+    #[arg(value_name = "SYM", conflicts_with = "entries")]
+    symbol: Option<String>,
+
     /// List package entry points instead of exported symbols.
     #[arg(long)]
     entries: bool,
@@ -108,7 +112,16 @@ pub(super) fn run(args: Args) -> Result<bool> {
         writeln!(io::stdout(), "{}", entries.join("\n"))?;
         return Ok(true);
     }
-    let mut session = Session::open(Package::locate(&args.pkg)?, &[])?;
+    let mut session = Session::open(Package::locate(&args.pkg)?, args.symbol.as_slice())?;
+    if let Some(symbol) = args.symbol {
+        return super::batch(vec![symbol], |address| {
+            let resolved = resolve(&mut session, address)?;
+            let mut names = member_names(&mut session, &resolved);
+            names.sort_by_cached_key(|&name| (name.to_lowercase(), name));
+            names.dedup();
+            Ok(names.join("\n"))
+        });
+    }
     writeln!(io::stdout(), "{}", list(&mut session))?;
     Ok(true)
 }

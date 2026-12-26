@@ -3,6 +3,7 @@ use {
     anyhow::{Result, anyhow, bail, ensure},
     std::{collections::BTreeSet, fmt},
     tsrs_ast::{Symbol, SymbolFlags as Flags},
+    tsrs_checker::{Type, is_known_symbol},
     tsrs_core::P,
 };
 
@@ -82,25 +83,50 @@ fn root_symbol(s: &mut Session, root: &str) -> Result<(P<Symbol>, bool)> {
     Ok((symbol, export.is_some()))
 }
 
-fn members_named(s: &mut Session, sym: P<Symbol>, name: &str) -> [Option<(P<Symbol>, bool)>; 3] {
+fn member_types(s: &mut Session, sym: P<Symbol>) -> [Option<P<Type>>; 2] {
     let c = &mut s.checker;
     let flags = sym.flags();
-    let value = if flags.intersects(Flags::Value) {
+    let value = flags.intersects(Flags::Value).then(|| {
         let ty = c.get_type_of_symbol_exported(sym);
-        let ty = c.get_non_nullable_type(ty);
-        c.get_property_of_type_exported(ty, name).map(|member| (member, !c.get_call_signatures(ty).is_empty()))
-    } else {
-        None
-    };
-    let module = if flags.intersects(Flags::Module) { c.try_get_member_in_module_exports(name, sym) } else { None };
-    let declared = if flags.intersects(Flags::Type) {
+        c.get_non_nullable_type(ty)
+    });
+    let declared = flags.intersects(Flags::Type).then(|| {
         let ty = c.get_declared_type_of_symbol_exported(sym);
-        let ty = c.get_non_nullable_type(ty);
-        c.get_property_of_type_exported(ty, name)
-    } else {
-        None
-    };
+        c.get_non_nullable_type(ty)
+    });
+    [value, declared]
+}
+
+fn members_named(s: &mut Session, sym: P<Symbol>, name: &str) -> [Option<(P<Symbol>, bool)>; 3] {
+    let [value, declared] = member_types(s, sym);
+    let c = &mut s.checker;
+    let value = value.and_then(|ty| {
+        let member = c.get_property_of_type_exported(ty, name)?;
+        Some((member, !c.get_call_signatures(ty).is_empty()))
+    });
+    let module = if sym.flags().intersects(Flags::Module) { c.try_get_member_in_module_exports(name, sym) } else { None };
+    let declared = declared.and_then(|ty| c.get_property_of_type_exported(ty, name));
     [value, module.map(|m| (m, false)), declared.map(|m| (m, false))]
+}
+
+pub fn member_names(s: &mut Session, resolved: &Resolved) -> Vec<&'static str> {
+    let mut members = Vec::new();
+    for &(sym, _) in &resolved.symbols {
+        for ty in member_types(s, sym).into_iter().flatten() {
+            members.extend_from_slice(s.checker.get_properties_of_type_exported(ty));
+        }
+        if sym.flags().intersects(Flags::Module) {
+            members.extend(s.checker.get_exports_of_module_exported(sym));
+        }
+    }
+    // Only emit names that fit a single segment of a dotted query.
+    let generic = resolved.address.contains('<');
+    members
+        .into_iter()
+        .filter(|&m| !is_known_symbol(m))
+        .map(|m| m.name())
+        .filter(|name| !name.is_empty() && !name.contains(['.', '\r', '\n', '\0']) && !name.contains(if generic { '>' } else { '<' }))
+        .collect()
 }
 
 fn local(s: &mut Session, name: &str) -> Result<Option<P<Symbol>>> {

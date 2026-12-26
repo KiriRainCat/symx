@@ -18,6 +18,7 @@ fn batch(symbols: Vec<String>, mut render: impl FnMut(&str) -> Result<String>) -
 
     for symbol in symbols {
         match render(&symbol) {
+            Ok(text) if text.is_empty() => continue,
             Ok(text) => {
                 if printed {
                     writeln!(stdout)?;
@@ -47,13 +48,13 @@ enum Cli {
     /// Upgrade symx to the latest GitHub release.
     Upgrade,
 
-    /// List the public exports of a package.
+    /// List package exports or members of a symbol.
     List(list::Args),
 
     /// Show declarations for one or more symbols.
     Read(read::Args),
 
-    /// Print the package directory or the locations of the specified symbols.
+    /// Print the package directory or symbol locations.
     Path(path::Args),
 }
 
