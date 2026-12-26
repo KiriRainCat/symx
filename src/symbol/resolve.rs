@@ -39,7 +39,7 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
         }
         if next.is_empty() {
             let parent = &address[..parent_len];
-            return Err(anyhow!(Missing::Member { name: part.into(), parent: parent.into(), package: s.name.clone() }));
+            return Err(anyhow!(Missing::Member { name: part.into(), parent: parent.into(), package: s.package.name.clone() }));
         }
         parent_len += 1 + part.len();
         symbols = next;
@@ -73,13 +73,13 @@ fn root_symbol(s: &mut Session, root: &str) -> Result<(P<Symbol>, bool)> {
             if target.declarations().is_empty()
                 && let Some(source) = imports::origin(s, sym)
             {
-                bail!("cannot resolve {root:?} re-exported from {source:?} in {}", s.name);
+                bail!("cannot resolve {root:?} re-exported from {source:?} in {}", s.package.name);
             }
             target
         }
         None => local(s, root)?.ok_or_else(|| {
-            let scope = s.program.get_package_json_info(&format!("{}/package.json", s.root));
-            anyhow!(Missing::Symbol { name: root.into(), package: s.name.clone(), hint: subpath_hint(&s.name, scope) })
+            let scope = s.program.get_package_json_info(&format!("{}/package.json", s.package.root));
+            anyhow!(Missing::Symbol { name: root.into(), package: s.package.name.clone(), hint: subpath_hint(&s.package.name, scope) })
         })?,
     };
     Ok((symbol, export.is_some()))
@@ -149,10 +149,10 @@ fn local(s: &mut Session, name: &str) -> Result<Option<P<Symbol>>> {
             continue;
         }
         found = Some(sym);
-        files.insert(file.file_name()[s.root.len() + 1..].to_owned());
+        files.insert(file.file_name()[s.package.root.len() + 1..].to_owned());
     }
     if files.len() > 1 {
-        bail!("ambiguous symbol {name:?} in {}:\n  {}", s.name, files.into_iter().collect::<Vec<_>>().join("\n  "));
+        bail!("ambiguous symbol {name:?} in {}:\n  {}", s.package.name, files.into_iter().collect::<Vec<_>>().join("\n  "));
     }
     Ok(found)
 }

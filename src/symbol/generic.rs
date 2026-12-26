@@ -141,7 +141,7 @@ pub(super) fn instance(s: &mut Session, expr: &str) -> Result<P<Symbol>> {
     let file = s.program.get_source_file(path).context("cannot load type expression")?;
     let ctx = Context::default();
     if let Some(error) = s.program.get_semantic_diagnostics_with_checker(&ctx, &mut s.checker, file).first() {
-        bail!("TS{} {}", error.code(), error.localize().replace(file.imports()[0].text(), &s.name));
+        bail!("TS{} {}", error.code(), error.localize().replace(file.imports()[0].text(), &s.package.name));
     }
     let module = s.checker.get_symbol_at_location_exported(file.as_node()).context("cannot bind type expression")?;
     s.checker.try_get_member_in_module_exports("__symx", module).context("cannot resolve type expression")

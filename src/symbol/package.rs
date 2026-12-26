@@ -12,9 +12,9 @@ use {
 };
 
 pub struct Package {
-    pub(super) name: String,
+    pub name: String,
     pub(super) root: String,
-    runtime: Option<String>,
+    pub(super) runtime: Option<String>,
     entry: Option<String>,
 }
 

@@ -44,7 +44,7 @@ fn read(s: &mut Session, resolved: &Resolved, batch: bool) -> Result<String> {
     }
 
     if !resolved.exported {
-        output.push_str(&format!("// not exported from {}\n", s.name));
+        output.push_str(&format!("// not exported from {}\n", s.package.name));
     }
 
     output.push_str(&sections.join("\n\n"));
@@ -87,9 +87,14 @@ pub(super) struct Args {
 
 pub(super) fn run(args: Args) -> Result<bool> {
     let mut session = Session::open(Package::locate(&args.pkg)?, &args.symbols)?;
+    let mut header = session.identity();
     let batch = args.symbols.len() > 1;
     super::batch(args.symbols, |address| {
         let resolved = resolve(&mut session, address)?;
-        read(&mut session, &resolved, batch)
+        let text = read(&mut session, &resolved, batch)?;
+        Ok(match header.take() {
+            Some(header) => format!("// {header}\n\n{text}"),
+            None => text,
+        })
     })
 }
