@@ -15,7 +15,11 @@ Run from the consuming package using the exact package name or subpath from the 
 - Locate declarations: `symx path react useState`
 - Locate packages: `symx path es-toolkit`
 
-Query members directly before tracing aliases or inheritance. Unexported symbols are also readable within loaded package files.
+Query likely members directly before tracing aliases or inheritance.
+
+Batch related symbols in one `read` or `path` call. Partial failures retain successful results and exit 1.
+
+Unexported symbols are readable within loaded package files. A package marked `resolved indirectly` may not be directly importable.
 
 Generic expressions support public names from the same entry, built-in utility types, and `typeof` on exported values.
 

@@ -15,6 +15,7 @@ pub struct Package {
     pub name: String,
     pub(super) root: String,
     pub(super) runtime: Option<String>,
+    pub(super) indirect: bool,
     entry: Option<String>,
 }
 
@@ -117,11 +118,13 @@ impl Package {
         let resolver = new_resolver(ResolverOptions::new(&host, defaults()));
         let mut directory = installed(&cwd, name);
         let mut file = resolve(&resolver, request, &cwd);
+        let mut indirect = false;
 
         if file.is_none() {
             // Isolated installations can expose a dependency only through its importer.
             let dirs = dependencies(&cwd);
             file = unique(request, dirs.iter().filter_map(|dir| resolve(&resolver, request, dir)))?;
+            indirect = file.is_some();
             if file.is_none() && directory.is_none() {
                 directory = unique(name, dirs.iter().filter_map(|dir| installed(dir, name)))?;
             }
@@ -153,7 +156,7 @@ impl Package {
         let runtime = if root.contains("/node_modules/@types/") && !name.starts_with("@types/") { directory } else { None };
         let entry = file.filter(|file| has_ts_file_extension(file));
 
-        Ok(Self { name: request.to_string(), root, runtime, entry })
+        Ok(Self { name: request.to_string(), root, runtime, indirect, entry })
     }
 }
 

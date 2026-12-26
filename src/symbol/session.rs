@@ -104,9 +104,14 @@ impl Session {
         };
         let runtime = self.package.runtime.as_deref().and_then(versioned);
         let types = versioned(&self.package.root);
-        match (runtime, types) {
-            (Some(package), Some(types)) => Some(format!("{package} ({types})")),
-            (runtime, types) => runtime.or(types),
+        match (runtime, types, self.package.indirect) {
+            (Some(package), Some(types), false) => Some(format!("{package} ({types})")),
+            (Some(package), Some(types), true) => Some(format!("{package} ({types}, resolved indirectly)")),
+            (runtime, types, false) => runtime.or(types),
+            (runtime, types, true) => {
+                let name = tsrs_module::parse_package_name(&self.package.name).0;
+                Some(format!("{} (resolved indirectly)", runtime.or(types).as_deref().unwrap_or(name)))
+            }
         }
     }
 
