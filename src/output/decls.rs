@@ -7,7 +7,7 @@ use {
 };
 
 /// Render a symbol's own declarations, including merged types and values.
-pub fn declarations(s: &mut Session, symbol: P<Symbol>, name: &str) -> Vec<String> {
+pub fn declarations(s: &mut Session, symbol: P<Symbol>, name: &str, attached: bool) -> Vec<String> {
     let flags = symbol.flags();
     let nodes = symbol.declarations();
 
@@ -28,7 +28,7 @@ pub fn declarations(s: &mut Session, symbol: P<Symbol>, name: &str) -> Vec<Strin
             parts.push(s.checker.expand_symbol_for_hover(symbol, flags, None));
         }
     } else if flags.intersects(F::Function | F::Variable | F::Property | F::Method | F::Accessor | F::EnumMember) {
-        parts.push(value(s, symbol, context, name));
+        parts.push(value(s, symbol, context, name, attached));
     }
 
     if flags.intersects(F::Interface) {
@@ -49,7 +49,7 @@ pub fn declarations(s: &mut Session, symbol: P<Symbol>, name: &str) -> Vec<Strin
 /// Keep nested namespaces visible without expanding their contents.
 pub fn member(s: &mut Session, child: P<Symbol>) -> Vec<String> {
     let symbol = s.checker.skip_alias(child);
-    let mut parts = declarations(s, symbol, child.name());
+    let mut parts = declarations(s, symbol, child.name(), true);
 
     if parts.is_empty() && symbol.flags().intersects(F::Module) && !symbol.declarations().is_empty() {
         let mut stub = format!("namespace {} {{}}", child.name());
@@ -90,15 +90,15 @@ fn property(s: &mut Session, symbol: P<Symbol>, node: P<Node>, name: &str) -> St
     format!("{readonly}{name}{optional}: {text};")
 }
 
-fn value(s: &mut Session, symbol: P<Symbol>, node: P<Node>, name: &str) -> String {
-    if matches!(node.kind(), Kind::PropertySignature | Kind::PropertyDeclaration | Kind::GetAccessor | Kind::SetAccessor) {
-        return property(s, symbol, node, name);
-    }
-
+fn value(s: &mut Session, symbol: P<Symbol>, node: P<Node>, name: &str, attached: bool) -> String {
     if node.kind() == Kind::EnumMember {
         return print::inline(s, node);
     }
 
+    let field = symbol.flags().intersects(F::Property | F::Accessor);
+    if field && (!attached || symbol.flags().intersects(F::Optional) || s.checker.is_readonly_symbol_exported(symbol)) {
+        return property(s, symbol, node, name);
+    }
     let ty = s.checker.get_type_of_symbol_exported(symbol);
     let signatures = s.checker.get_call_signatures(ty);
 
@@ -119,6 +119,10 @@ fn value(s: &mut Session, symbol: P<Symbol>, node: P<Node>, name: &str) -> Strin
         }
 
         return lines.join("\n");
+    }
+
+    if field {
+        return property(s, symbol, node, name);
     }
 
     let text = match node.type_node() {

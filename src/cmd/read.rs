@@ -23,10 +23,10 @@ fn read(s: &mut Session, resolved: &Resolved, batch: bool) -> Result<String> {
     let mut seen = HashSet::new();
 
     for &symbol in &resolved.symbols {
-        sections.extend(declarations(s, symbol, name));
+        sections.extend(declarations(s, symbol, name, false));
 
         for target in alias_targets(s, symbol) {
-            sections.extend(declarations(s, target, target.name()));
+            sections.extend(declarations(s, target, target.name(), false));
         }
 
         for child in children(s, symbol) {
