@@ -5,8 +5,7 @@ use {
     },
     anyhow::{Result, ensure},
     std::collections::HashSet,
-    tsrs_ast::{Kind, Symbol, SymbolFlags as F, get_source_file_of_node},
-    tsrs_checker::Type,
+    tsrs_ast::{Symbol, SymbolFlags as F, get_source_file_of_node},
     tsrs_core::P,
 };
 
@@ -25,10 +24,6 @@ fn read(s: &mut Session, resolved: &Resolved, batch: bool) -> Result<String> {
 
     for &(symbol, attached) in &resolved.symbols {
         sections.extend(declarations(s, symbol, name, attached));
-
-        for target in alias_targets(s, symbol) {
-            sections.extend(declarations(s, target, target.name(), false));
-        }
 
         for child in children(s, symbol) {
             if seen.insert(child.name()) {
@@ -78,57 +73,6 @@ fn children(s: &mut Session, symbol: P<Symbol>) -> Vec<P<Symbol>> {
     }
 
     items
-}
-
-/// Use the written target for generic aliases and the evaluated type for utilities like ComponentProps.
-fn alias_targets(s: &mut Session, symbol: P<Symbol>) -> Vec<P<Symbol>> {
-    let Some(node) = symbol.declarations().iter().find(|node| node.kind() == Kind::TypeAliasDeclaration) else {
-        return Vec::new();
-    };
-    let rhs = node.as_type_alias_declaration().type_().unwrap();
-    if rhs.kind() != Kind::TypeReference {
-        return Vec::new();
-    }
-
-    let direct = s.checker.get_symbol_at_location_exported(rhs.as_type_reference_node().type_name()).map(|sym| s.checker.skip_alias(sym));
-    let ty = s.checker.get_declared_type_of_symbol_exported(symbol);
-    let named = |s: &Session, ty: P<Type>, direct| {
-        let alias = ty.alias().and_then(|a| a.symbol());
-        [direct, alias, ty.symbol()].into_iter().flatten().find(|&target| {
-            target != symbol
-                && target.flags().intersects(F::Interface | F::TypeAlias)
-                && target.declarations().iter().any(|&n| get_source_file_of_node(n).is_some_and(|file| s.owns(file.file_name())))
-        })
-    };
-    if let Some(target) = named(s, ty, direct) {
-        return vec![target];
-    }
-
-    let mut targets = Vec::new();
-    if ty.is_intersection() {
-        for &part in ty.types() {
-            let target = named(s, part, None).or_else(|| intersection_owner(s, part.symbol()?));
-            if let Some(target) = target
-                && !targets.contains(&target)
-            {
-                targets.push(target);
-            }
-        }
-    }
-    targets
-}
-
-// Flattened intersections can still point back to a local `type Props = Base & { ... }`.
-fn intersection_owner(s: &mut Session, symbol: P<Symbol>) -> Option<P<Symbol>> {
-    let part = symbol.declarations().first()?;
-    if part.kind() != Kind::TypeLiteral || !s.owns(get_source_file_of_node(*part)?.file_name()) {
-        return None;
-    }
-
-    let intersection = part.parent().filter(|n| n.kind() == Kind::IntersectionType)?;
-    let alias = intersection.parent().filter(|n| n.kind() == Kind::TypeAliasDeclaration)?;
-
-    s.checker.get_symbol_of_declaration_exported(alias)
 }
 
 #[derive(clap::Args)]

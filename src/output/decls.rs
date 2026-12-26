@@ -6,8 +6,66 @@ use {
     tsrs_scanner::is_identifier_text,
 };
 
-/// Render a symbol's own declarations, including merged types and values.
 pub fn declarations(s: &mut Session, symbol: P<Symbol>, name: &str, attached: bool) -> Vec<String> {
+    let Some(&alias) = symbol.declarations().iter().find(|n| n.kind() == Kind::TypeAliasDeclaration) else {
+        return own(s, symbol, name, attached, None);
+    };
+    let rhs = alias.type_node().unwrap();
+    if rhs.kind() != Kind::TypeReference {
+        return own(s, symbol, name, attached, None);
+    }
+
+    let body = parameter_type(s, alias, rhs).unwrap_or(rhs);
+    let mut parts = own(s, symbol, name, attached, Some(body));
+    let references = match body.kind() {
+        Kind::IntersectionType => body.as_intersection_type_node().types().nodes(),
+        _ => std::slice::from_ref(&body),
+    };
+    let mut seen = vec![symbol];
+    for &reference in references {
+        if reference.kind() != Kind::TypeReference {
+            continue;
+        }
+        let ident = reference.as_type_reference_node().type_name();
+        let Some(target) = s.checker.get_symbol_at_location_exported(ident) else { continue };
+        let target = s.checker.skip_alias(target);
+        if target.flags().intersects(F::TypeAlias | F::Interface)
+            && target.name() != name
+            && !seen.contains(&target)
+            && target.declarations().iter().any(|&n| get_source_file_of_node(n).is_some_and(|file| s.owns(file.file_name())))
+        {
+            seen.push(target);
+            parts.extend(own(s, target, target.name(), false, None));
+        }
+    }
+    parts
+}
+
+// Recover the written parameter only when evaluation preserves its type identity.
+fn parameter_type(s: &mut Session, alias: P<Node>, rhs: P<Node>) -> Option<P<Node>> {
+    let [query] = rhs.type_arguments() else { return None };
+    if query.kind() != Kind::TypeQuery || !alias.type_parameters().is_empty() {
+        return None;
+    }
+    let c = &mut s.checker;
+    let callable = c.get_type_from_type_node_exported(*query);
+    let [sig] = c.get_call_signatures(callable) else { return None };
+    let [param] = sig.parameters() else { return None };
+    let annotation = param.value_declaration()?.type_node()?;
+    if !sig.declaration()?.type_parameters().is_empty() || get_source_file_of_node(annotation) != get_source_file_of_node(rhs) {
+        return None;
+    }
+
+    let actual = c.get_type_from_type_node_exported(rhs);
+    if tsrs_checker::is_type_any(Some(actual)) {
+        return None;
+    }
+    let written = c.get_type_from_type_node_exported(annotation);
+    let same_parts = actual.is_intersection() && written.is_intersection() && actual.alias().is_none() && actual.types() == written.types();
+    (actual == written || same_parts).then_some(annotation)
+}
+
+fn own(s: &mut Session, symbol: P<Symbol>, name: &str, attached: bool, body: Option<P<Node>>) -> Vec<String> {
     let flags = symbol.flags();
     let nodes = symbol.declarations();
 
@@ -36,7 +94,9 @@ pub fn declarations(s: &mut Session, symbol: P<Symbol>, name: &str, attached: bo
     }
 
     if let Some(&node) = nodes.iter().find(|n| n.kind() == Kind::TypeAliasDeclaration) {
-        parts.push(alias(s, node, name));
+        let params = parameters(s, node);
+        let body = print::block(s, body.unwrap_or_else(|| node.type_node().unwrap()));
+        parts.push(format!("type {name}{params} = {body};"));
     }
 
     if let Some(head) = parts.first_mut() {
@@ -49,7 +109,7 @@ pub fn declarations(s: &mut Session, symbol: P<Symbol>, name: &str, attached: bo
 /// Keep nested namespaces visible without expanding their contents.
 pub fn member(s: &mut Session, child: P<Symbol>) -> Vec<String> {
     let symbol = s.checker.skip_alias(child);
-    let mut parts = declarations(s, symbol, child.name(), true);
+    let mut parts = own(s, symbol, child.name(), true, None);
 
     if parts.is_empty() && symbol.flags().intersects(F::Module) && !symbol.declarations().is_empty() {
         let mut stub = format!("namespace {} {{}}", child.name());
@@ -160,13 +220,6 @@ fn parameters(s: &mut Session, node: P<Node>) -> String {
 
     let names = params.iter().map(|&n| print::inline(s, n)).collect::<Vec<_>>();
     format!("<{}>", names.join(", "))
-}
-
-fn alias(s: &mut Session, node: P<Node>, name: &str) -> String {
-    let params = parameters(s, node);
-    let ty = node.as_type_alias_declaration().type_().unwrap();
-    let body = print::block(s, ty);
-    format!("type {name}{params} = {body};")
 }
 
 // An import type is legal in an intersection but cannot appear directly after 'extends'.
