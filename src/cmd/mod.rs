@@ -4,17 +4,26 @@ mod path;
 mod read;
 
 use {
-    crate::symbol::MissingSymbol,
+    crate::symbol::Missing,
     anyhow::Result,
     clap::{Parser, error::ErrorKind},
     std::io::{self, Write},
 };
+
+fn shell_arg(arg: &str) -> String {
+    if arg.chars().all(|c| c.is_ascii_alphanumeric() || "_./@-".contains(c)) {
+        arg.to_owned()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+}
 
 fn batch(symbols: Vec<String>, mut render: impl FnMut(&str) -> Result<String>) -> Result<bool> {
     let mut stdout = io::stdout().lock();
     let mut success = true;
     let mut printed = false;
     let mut hint = None;
+    let single = symbols.len() == 1;
 
     for symbol in symbols {
         match render(&symbol) {
@@ -28,8 +37,12 @@ fn batch(symbols: Vec<String>, mut render: impl FnMut(&str) -> Result<String>) -
             }
             Err(error) => {
                 eprintln!("symx: {error:#}");
-                if let Ok(missing) = error.downcast::<MissingSymbol>() {
-                    hint = missing.hint;
+                match error.downcast::<Missing>() {
+                    Ok(Missing::Symbol { hint: entries, .. }) => hint = entries,
+                    Ok(Missing::Member { package, parent, .. }) if single => {
+                        hint = Some(format!("hint: list members with `symx list {} {}`", shell_arg(&package), shell_arg(&parent)));
+                    }
+                    _ => {}
                 }
                 success = false;
             }

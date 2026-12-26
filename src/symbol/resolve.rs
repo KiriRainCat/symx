@@ -39,7 +39,7 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
         }
         if next.is_empty() {
             let parent = &address[..parent_len];
-            bail!("member {part:?} not found on {parent:?} in {}", s.name);
+            return Err(anyhow!(Missing::Member { name: part.into(), parent: parent.into(), package: s.name.clone() }));
         }
         parent_len += 1 + part.len();
         symbols = next;
@@ -48,15 +48,17 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
 }
 
 #[derive(Debug)]
-pub struct MissingSymbol {
-    name: String,
-    package: String,
-    pub hint: Option<String>,
+pub enum Missing {
+    Symbol { name: String, package: String, hint: Option<String> },
+    Member { name: String, parent: String, package: String },
 }
 
-impl fmt::Display for MissingSymbol {
+impl fmt::Display for Missing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "symbol {:?} not found in {}", self.name, self.package)
+        match self {
+            Self::Symbol { name, package, .. } => write!(f, "symbol {name:?} not found in {package}"),
+            Self::Member { name, parent, package } => write!(f, "member {name:?} not found on {parent:?} in {package}"),
+        }
     }
 }
 
@@ -77,7 +79,7 @@ fn root_symbol(s: &mut Session, root: &str) -> Result<(P<Symbol>, bool)> {
         }
         None => local(s, root)?.ok_or_else(|| {
             let scope = s.program.get_package_json_info(&format!("{}/package.json", s.root));
-            anyhow!(MissingSymbol { name: root.into(), package: s.name.clone(), hint: subpath_hint(&s.name, scope) })
+            anyhow!(Missing::Symbol { name: root.into(), package: s.name.clone(), hint: subpath_hint(&s.name, scope) })
         })?,
     };
     Ok((symbol, export.is_some()))
