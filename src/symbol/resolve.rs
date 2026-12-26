@@ -1,10 +1,10 @@
 use {
-    super::{Session, generic, imports, package::subpath_hint},
+    super::{Session, generic, imports},
     anyhow::{Result, anyhow, bail, ensure},
     std::{collections::BTreeSet, fmt},
     tsrs_ast::{Symbol, SymbolFlags as Flags},
     tsrs_checker::{Type, is_known_symbol},
-    tsrs_core::P,
+    tsrs_core::{P, get_spelling_suggestion_for_strings},
 };
 
 pub struct Resolved<'a> {
@@ -24,12 +24,12 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
     } else {
         root_symbol(s, root)?
     };
-    let mut symbols = vec![(symbol, false)];
-    let mut parent_len = root.len();
+    let mut resolved =
+        Resolved { address: root, exported, instance: tail.is_empty() && root.contains('<'), symbols: vec![(symbol, false)] };
     for part in tail.split('.').skip(1) {
         ensure!(!part.is_empty(), "invalid symbol address {address:?}");
         let mut next = Vec::new();
-        for (sym, _) in symbols {
+        for &(sym, _) in &resolved.symbols {
             for (member, attached) in members_named(s, sym, part).into_iter().flatten() {
                 let member = s.checker.skip_alias(member);
                 if !next.iter().any(|&(seen, _)| seen == member) {
@@ -38,28 +38,64 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
             }
         }
         if next.is_empty() {
-            let parent = &address[..parent_len];
-            return Err(anyhow!(Missing::Member { name: part.into(), parent: parent.into(), package: s.name.clone() }));
+            let suggestion = suggest(part, member_names(s, &resolved));
+            return Err(anyhow!(Missing { name: part.into(), parent: Some(resolved.address.into()), package: s.name.clone(), suggestion }));
         }
-        parent_len += 1 + part.len();
-        symbols = next;
+        resolved.address = &address[..resolved.address.len() + 1 + part.len()];
+        resolved.symbols = next;
     }
-    Ok(Resolved { address, exported, instance: tail.is_empty() && root.contains('<'), symbols })
+    Ok(resolved)
+}
+
+fn suggest(name: &str, candidates: impl IntoIterator<Item = &'static str>) -> Option<&'static str> {
+    let candidate = get_spelling_suggestion_for_strings(name, candidates)?;
+    if name.eq_ignore_ascii_case(candidate) {
+        return Some(candidate);
+    }
+
+    // Only accept one insertion, deletion, substitution or adjacent swap.
+    let a: Vec<_> = name.chars().collect();
+    let b: Vec<_> = candidate.chars().collect();
+    let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let (a, b) = (&a[prefix..], &b[prefix..]);
+    let typo = match (a, b) {
+        ([_, rest @ ..], other) if rest == other => true,
+        (other, [_, rest @ ..]) if rest == other => true,
+        ([_, left @ ..], [_, right @ ..]) if left == right => true,
+        ([x, y, left @ ..], [u, v, right @ ..]) => x == v && y == u && left == right,
+        _ => false,
+    };
+    typo.then_some(candidate)
 }
 
 #[derive(Debug)]
-pub enum Missing {
-    Symbol { name: String, package: String, hint: Option<String> },
-    Member { name: String, parent: String, package: String },
+pub struct Missing {
+    package: String,
+    pub parent: Option<String>,
+    pub suggestion: Option<&'static str>,
+    name: String,
 }
 
 impl fmt::Display for Missing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Symbol { name, package, .. } => write!(f, "symbol {name:?} not found in {package}"),
-            Self::Member { name, parent, package } => write!(f, "member {name:?} not found on {parent:?} in {package}"),
+        match &self.parent {
+            Some(parent) => write!(f, "member {:?} not found on {parent:?} in {}", self.name, self.package)?,
+            None => write!(f, "symbol {:?} not found in {}", self.name, self.package)?,
         }
+        if let Some(candidate) = self.suggestion {
+            write!(f, ". Did you mean {candidate:?}?")?;
+        }
+        Ok(())
     }
+}
+
+pub fn exports(s: &mut Session) -> impl Iterator<Item = (&'static str, P<Symbol>)> + use<> {
+    let mut symbols = s.checker.get_exports_of_module_exported(s.module);
+    symbols.extend(s.module.exports().and_then(|table| table.lookup("export=")));
+    symbols.into_iter().map(|sym| {
+        let name = if sym.name() == "export=" { "default" } else { sym.name() };
+        (name, sym)
+    })
 }
 
 fn root_symbol(s: &mut Session, root: &str) -> Result<(P<Symbol>, bool)> {
@@ -78,8 +114,8 @@ fn root_symbol(s: &mut Session, root: &str) -> Result<(P<Symbol>, bool)> {
             target
         }
         None => local(s, root)?.ok_or_else(|| {
-            let scope = s.program.get_package_json_info(&format!("{}/package.json", s.root));
-            anyhow!(Missing::Symbol { name: root.into(), package: s.name.clone(), hint: subpath_hint(&s.name, scope) })
+            let suggestion = suggest(root, exports(s).map(|(name, _)| name));
+            anyhow!(Missing { name: root.into(), package: s.name.clone(), parent: None, suggestion })
         })?,
     };
     Ok((symbol, export.is_some()))

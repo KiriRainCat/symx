@@ -1,5 +1,5 @@
 use {
-    super::{Package, generic},
+    super::{Package, generic, package::subpath_hint},
     anyhow::{Context as _, Result, anyhow, bail},
     std::{cell::OnceCell, sync::Arc},
     tsrs_ast::{Node, Symbol},
@@ -94,6 +94,11 @@ impl Session {
         let mut checker = program.get_type_checker(&context);
         let module = checker.get_symbol_at_location_exported(file.as_node()).with_context(|| format!("{entry} is not a module"))?;
         Ok(Self { name: package.name, root: package.root, program, checker, module, queries, sources: OnceCell::new() })
+    }
+
+    pub fn entry_hint(&self) -> Option<String> {
+        let scope = self.program.get_package_json_info(&format!("{}/package.json", self.root));
+        subpath_hint(&self.name, scope)
     }
 
     pub fn owns(&self, file: &str) -> bool {

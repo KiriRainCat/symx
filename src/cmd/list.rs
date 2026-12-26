@@ -1,7 +1,7 @@
 use {
     crate::{
         output::{summary, variable_kind},
-        symbol::{Package, Session, imports, member_names, resolve},
+        symbol::{Package, Session, exports, imports, member_names},
     },
     anyhow::Result,
     std::io::{self, Write},
@@ -54,19 +54,8 @@ fn kind(s: &mut Session, sym: P<Symbol>) -> &'static str {
 }
 
 fn list(s: &mut Session) -> String {
-    let mut exports = s.checker.get_exports_of_module_exported(s.module);
-
-    if let Some(default) = s.module.exports().and_then(|table| table.lookup("export=")) {
-        exports.push(default);
-    }
-
-    let mut rows: Vec<_> = exports
-        .into_iter()
-        .map(|symbol| {
-            let name = match symbol.name() {
-                "export=" => "default",
-                name => name,
-            };
+    let mut rows: Vec<_> = exports(s)
+        .map(|(name, symbol)| {
             let real = s.checker.skip_alias(symbol);
             let nodes = real.declarations();
             let foreign = nodes.first().and_then(|&n| get_source_file_of_node(n)).is_some_and(|file| !s.owns(file.file_name()));
@@ -112,16 +101,16 @@ pub(super) fn run(args: Args) -> Result<bool> {
         writeln!(io::stdout(), "{}", entries.join("\n"))?;
         return Ok(true);
     }
-    let mut session = Session::open(Package::locate(&args.pkg)?, args.symbol.as_slice())?;
+    let package = Package::locate(&args.pkg)?;
     if let Some(symbol) = args.symbol {
-        return super::batch(vec![symbol], |address| {
-            let resolved = resolve(&mut session, address)?;
-            let mut names = member_names(&mut session, &resolved);
+        return super::batch(package, vec![symbol], |session, resolved| {
+            let mut names = member_names(session, resolved);
             names.sort_by_cached_key(|&name| (name.to_lowercase(), name));
             names.dedup();
             Ok(names.join("\n"))
         });
     }
+    let mut session = Session::open(package, &[])?;
     writeln!(io::stdout(), "{}", list(&mut session))?;
     Ok(true)
 }

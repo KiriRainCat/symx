@@ -1,7 +1,7 @@
 use {
     crate::{
         output::{declarations, indent, instance, member},
-        symbol::{Package, Resolved, Session, resolve},
+        symbol::{Package, Resolved, Session},
     },
     anyhow::{Result, ensure},
     std::collections::HashSet,
@@ -86,10 +86,6 @@ pub(super) struct Args {
 }
 
 pub(super) fn run(args: Args) -> Result<bool> {
-    let mut session = Session::open(Package::locate(&args.pkg)?, &args.symbols)?;
     let batch = args.symbols.len() > 1;
-    super::batch(args.symbols, |address| {
-        let resolved = resolve(&mut session, address)?;
-        read(&mut session, &resolved, batch)
-    })
+    super::batch(Package::locate(&args.pkg)?, args.symbols, |session, resolved| read(session, resolved, batch))
 }

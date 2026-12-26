@@ -1,5 +1,5 @@
 use {
-    crate::symbol::{Package, Resolved, Session, resolve},
+    crate::symbol::{Package, Resolved},
     anyhow::{Result, ensure},
     std::io::{self, Write},
     tsrs_ast::{Node, get_source_file_of_node},
@@ -51,6 +51,5 @@ pub(super) fn run(args: Args) -> Result<bool> {
         return Ok(true);
     }
 
-    let mut session = Session::open(package, &args.symbols)?;
-    super::batch(args.symbols, |address| locations(&resolve(&mut session, address)?))
+    super::batch(package, args.symbols, |_, resolved| locations(resolved))
 }

@@ -4,7 +4,7 @@ mod path;
 mod read;
 
 use {
-    crate::symbol::Missing,
+    crate::symbol::{Missing, Package, Resolved, Session, resolve},
     anyhow::Result,
     clap::{Parser, error::ErrorKind},
     std::io::{self, Write},
@@ -18,7 +18,8 @@ fn shell_arg(arg: &str) -> String {
     }
 }
 
-fn batch(symbols: Vec<String>, mut render: impl FnMut(&str) -> Result<String>) -> Result<bool> {
+fn batch(package: Package, symbols: Vec<String>, mut render: impl FnMut(&mut Session, &Resolved) -> Result<String>) -> Result<bool> {
+    let mut session = Session::open(package, &symbols)?;
     let mut stdout = io::stdout().lock();
     let mut success = true;
     let mut printed = false;
@@ -26,7 +27,7 @@ fn batch(symbols: Vec<String>, mut render: impl FnMut(&str) -> Result<String>) -
     let single = symbols.len() == 1;
 
     for symbol in symbols {
-        match render(&symbol) {
+        match resolve(&mut session, &symbol).and_then(|resolved| render(&mut session, &resolved)) {
             Ok(text) if text.is_empty() => continue,
             Ok(text) => {
                 if printed {
@@ -37,20 +38,23 @@ fn batch(symbols: Vec<String>, mut render: impl FnMut(&str) -> Result<String>) -
             }
             Err(error) => {
                 eprintln!("symx: {error:#}");
-                match error.downcast::<Missing>() {
-                    Ok(Missing::Symbol { hint: entries, .. }) => hint = entries,
-                    Ok(Missing::Member { package, parent, .. }) if single => {
-                        hint = Some(format!("hint: list members with `symx list {} {}`", shell_arg(&package), shell_arg(&parent)));
-                    }
-                    _ => {}
+                if let Ok(missing) = error.downcast::<Missing>()
+                    && missing.suggestion.is_none()
+                    && (single || missing.parent.is_none())
+                {
+                    hint = Some(missing);
                 }
                 success = false;
             }
         }
     }
 
-    if let Some(hint) = hint {
-        eprintln!("{hint}");
+    if !printed && let Some(missing) = hint {
+        if let Some(parent) = missing.parent {
+            eprintln!("hint: list members with `symx list {} {}`", shell_arg(&session.name), shell_arg(&parent));
+        } else if let Some(entries) = session.entry_hint() {
+            eprintln!("{entries}");
+        }
     }
     Ok(success)
 }
