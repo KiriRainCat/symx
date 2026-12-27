@@ -4,7 +4,7 @@ mod path;
 mod read;
 
 use {
-    crate::symbol::{Missing, Package, Resolved, Session, resolve},
+    crate::symbol::{Missing, Package, Reason, Resolved, Session, resolve},
     anyhow::Result,
     clap::{Parser, error::ErrorKind},
     std::io::{self, Write},
@@ -23,7 +23,7 @@ fn batch(package: Package, symbols: Vec<String>, mut render: impl FnMut(&mut Ses
     let mut stdout = io::stdout().lock();
     let mut success = true;
     let mut printed = false;
-    let mut hint = None;
+    let mut missing_root = false;
     let single = symbols.len() == 1;
 
     for symbol in symbols {
@@ -38,23 +38,27 @@ fn batch(package: Package, symbols: Vec<String>, mut render: impl FnMut(&mut Ses
             }
             Err(error) => {
                 eprintln!("symx: {error:#}");
-                if let Ok(missing) = error.downcast::<Missing>()
-                    && missing.suggestion.is_none()
-                    && (single || missing.parent.is_none())
-                {
-                    hint = Some(missing);
-                }
                 success = false;
+                let Ok(missing) = error.downcast::<Missing>() else { continue };
+                match (missing.reason, missing.parent) {
+                    (Reason::NotFound(None), None) => missing_root = true,
+                    (Reason::NotFound(None), Some(parent)) if single => {
+                        eprintln!("hint: list members with `symx list {} {}`", shell_arg(&session.name), shell_arg(&parent));
+                    }
+                    (Reason::Partial, Some(parent)) if single => {
+                        eprintln!("hint: inspect the union with `symx read {} {}`", shell_arg(&session.name), shell_arg(&parent));
+                    }
+                    _ => {}
+                }
             }
         }
     }
 
-    if !printed && let Some(missing) = hint {
-        if let Some(parent) = missing.parent {
-            eprintln!("hint: list members with `symx list {} {}`", shell_arg(&session.name), shell_arg(&parent));
-        } else if let Some(entries) = session.entry_hint() {
-            eprintln!("{entries}");
-        }
+    if missing_root
+        && !printed
+        && let Some(entries) = session.entry_hint()
+    {
+        eprintln!("{entries}");
     }
     Ok(success)
 }

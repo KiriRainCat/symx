@@ -2,7 +2,7 @@ use {
     super::{Session, generic, imports},
     anyhow::{Result, anyhow, bail, ensure},
     std::{collections::BTreeSet, fmt},
-    tsrs_ast::{Symbol, SymbolFlags as Flags},
+    tsrs_ast::{CheckFlags, Symbol, SymbolFlags as Flags},
     tsrs_checker::{Type, is_known_symbol},
     tsrs_core::{P, get_spelling_suggestion_for_strings},
 };
@@ -38,8 +38,12 @@ pub fn resolve<'a>(s: &mut Session, address: &'a str) -> Result<Resolved<'a>> {
             }
         }
         if next.is_empty() {
-            let suggestion = suggest(part, member_names(s, &resolved));
-            return Err(anyhow!(Missing { name: part.into(), parent: Some(resolved.address.into()), package: s.name.clone(), suggestion }));
+            let reason = if partial_member(s, &resolved, part) {
+                Reason::Partial
+            } else {
+                Reason::NotFound(suggest(part, member_names(s, &resolved)))
+            };
+            return Err(anyhow!(Missing { name: part.into(), parent: Some(resolved.address.into()), package: s.name.clone(), reason }));
         }
         resolved.address = &address[..resolved.address.len() + 1 + part.len()];
         resolved.symbols = next;
@@ -69,20 +73,29 @@ fn suggest(name: &str, candidates: impl IntoIterator<Item = &'static str>) -> Op
 }
 
 #[derive(Debug)]
+pub enum Reason {
+    NotFound(Option<&'static str>),
+    Partial,
+}
+
+#[derive(Debug)]
 pub struct Missing {
     package: String,
     pub parent: Option<String>,
-    pub suggestion: Option<&'static str>,
+    pub reason: Reason,
     name: String,
 }
 
 impl fmt::Display for Missing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.parent {
+            Some(parent) if matches!(self.reason, Reason::Partial) => {
+                write!(f, "member {:?} exists only on some variants of {parent:?} in {}", self.name, self.package)?
+            }
             Some(parent) => write!(f, "member {:?} not found on {parent:?} in {}", self.name, self.package)?,
             None => write!(f, "symbol {:?} not found in {}", self.name, self.package)?,
         }
-        if let Some(candidate) = self.suggestion {
+        if let Reason::NotFound(Some(candidate)) = self.reason {
             write!(f, ". Did you mean {candidate:?}?")?;
         }
         Ok(())
@@ -115,7 +128,7 @@ fn root_symbol(s: &mut Session, root: &str) -> Result<(P<Symbol>, bool)> {
         }
         None => local(s, root)?.ok_or_else(|| {
             let suggestion = suggest(root, exports(s).map(|(name, _)| name));
-            anyhow!(Missing { name: root.into(), package: s.name.clone(), parent: None, suggestion })
+            anyhow!(Missing { name: root.into(), package: s.name.clone(), parent: None, reason: Reason::NotFound(suggestion) })
         })?,
     };
     Ok((symbol, export.is_some()))
@@ -133,6 +146,17 @@ fn member_types(s: &mut Session, sym: P<Symbol>) -> [Option<P<Type>>; 2] {
         c.get_non_nullable_type(ty)
     });
     [value, declared]
+}
+
+fn partial_member(s: &mut Session, resolved: &Resolved, name: &str) -> bool {
+    resolved.symbols.iter().any(|&(sym, _)| {
+        member_types(s, sym).into_iter().flatten().any(|ty| {
+            ty.is_union()
+                && s.checker
+                    .get_union_or_intersection_property(ty, name, false)
+                    .is_some_and(|prop| prop.check_flags().intersects(CheckFlags::ReadPartial))
+        })
+    })
 }
 
 fn members_named(s: &mut Session, sym: P<Symbol>, name: &str) -> [Option<(P<Symbol>, bool)>; 3] {
