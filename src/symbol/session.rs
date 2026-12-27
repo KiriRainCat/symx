@@ -1,7 +1,7 @@
 use {
-    super::{Package, generic, package::subpath_hint},
+    super::{Package, package::subpath_hint},
     anyhow::{Context as _, Result, anyhow, bail},
-    std::{cell::OnceCell, sync::Arc},
+    std::{cell::OnceCell, collections::HashMap, sync::Arc},
     tsrs_ast::{Node, Symbol},
     tsrs_compiler::{CheckerHandle, CompilerHost, Context, Program, ProgramOptions, new_cached_fs_compiler_host, new_program},
     tsrs_core::{
@@ -10,7 +10,7 @@ use {
     },
     tsrs_module::ResolutionHost,
     tsrs_tsoptions::{ParseConfigHost, ParsedCommandLine, get_parsed_command_line_of_config_file, new_parsed_command_line},
-    tsrs_vfs::{FS, bundled, osvfs, wrapvfs},
+    tsrs_vfs::{FS, bundled, osvfs},
 };
 
 pub(super) struct Host<'a>(pub(super) &'a str);
@@ -46,7 +46,8 @@ pub(super) fn defaults() -> P<CompilerOptions> {
     })
 }
 
-fn config(root: &str, entry: &str, roots: Vec<String>) -> Result<ParsedCommandLine> {
+fn config(root: &str, entry: &str) -> Result<ParsedCommandLine> {
+    let roots = vec![entry.to_owned()];
     let file = format!("{root}/tsconfig.json");
     if !is_declaration_file_name(entry) && osvfs::fs().file_exists(&file) {
         let (parsed, errors) = get_parsed_command_line_of_config_file(&file, None, None, &Host(root), None);
@@ -65,8 +66,8 @@ fn config(root: &str, entry: &str, roots: Vec<String>) -> Result<ParsedCommandLi
     }))
 }
 
-pub(super) fn compiler_host(root: &str, overrides: wrapvfs::Replacements) -> Arc<dyn CompilerHost> {
-    let fs = Arc::new(bundled::wrap_fs(wrapvfs::wrap(osvfs::fs(), overrides)));
+pub(super) fn compiler_host(root: &str) -> Arc<dyn CompilerHost> {
+    let fs = Arc::new(bundled::wrap_fs(osvfs::fs()));
     new_cached_fs_compiler_host(root, fs, &bundled::default_lib_path(), None, None, None)
 }
 
@@ -74,26 +75,24 @@ pub(super) fn compiler_host(root: &str, overrides: wrapvfs::Replacements) -> Arc
 pub struct Session {
     pub name: String,
     pub(super) root: String,
-    pub(super) program: &'static Program,
+    pub program: &'static Program,
     pub checker: CheckerHandle,
     pub module: P<Symbol>,
-    pub(super) queries: generic::Queries,
+    pub(super) queries: HashMap<String, Result<P<Symbol>, String>>,
     pub(super) sources: OnceCell<Vec<P<Node>>>,
 }
 
 impl Session {
-    pub fn open(package: Package, addresses: &[String]) -> Result<Self> {
+    pub fn open(package: Package) -> Result<Self> {
         let entry = package.entry()?;
-        let mut roots = vec![entry.to_owned()];
-        let (queries, overrides) = generic::prepare(addresses, entry, &mut roots);
-        let options = config(&package.root, entry, roots)?;
-        let host = compiler_host(&package.root, overrides);
+        let options = config(&package.root, entry)?;
+        let host = compiler_host(&package.root);
         let context = Context::default();
         let program = new_program(&context, ProgramOptions::new(P::new(options), host)).map_err(|e| anyhow!(e.to_string()))?;
         let file = program.get_source_file(entry).with_context(|| format!("cannot load {entry}"))?;
         let mut checker = program.get_type_checker(&context);
         let module = checker.get_symbol_at_location_exported(file.as_node()).with_context(|| format!("{entry} is not a module"))?;
-        Ok(Self { name: package.name, root: package.root, program, checker, module, queries, sources: OnceCell::new() })
+        Ok(Self { name: package.name, root: package.root, program, checker, module, queries: HashMap::new(), sources: OnceCell::new() })
     }
 
     pub fn entry_hint(&self) -> Option<String> {
@@ -103,6 +102,5 @@ impl Session {
 
     pub fn owns(&self, file: &str) -> bool {
         file.strip_prefix(&self.root).is_some_and(|rest| rest.starts_with('/') && !rest.starts_with("/node_modules/"))
-            && !self.queries.values().any(|q| q.as_deref().is_ok_and(|path| path == file))
     }
 }

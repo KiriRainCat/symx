@@ -1,5 +1,5 @@
 use {
-    crate::symbol::{Package, Resolved},
+    crate::symbol::{Package, Resolved, Session},
     anyhow::{Result, ensure},
     std::io::{self, Write},
     tsrs_ast::{Node, get_source_file_of_node},
@@ -7,21 +7,24 @@ use {
     tsrs_scanner::{get_ecma_line_of_position, get_token_pos_of_node},
 };
 
-fn location(node: P<Node>) -> Option<String> {
+fn location(s: &Session, node: P<Node>) -> Option<String> {
     let file = get_source_file_of_node(node)?;
+    if s.program.get_source_file_by_path(file.path()) != Some(file) {
+        return None;
+    }
     node.pos().source_offset()?;
 
     let line = get_ecma_line_of_position(file.get(), get_token_pos_of_node(node, file, false)) + 1;
     Some(format!("{}:{line}", file.file_name()))
 }
 
-fn locations(resolved: &Resolved) -> Result<String> {
+fn locations(s: &mut Session, resolved: &Resolved) -> Result<String> {
     ensure!(!resolved.instance, "expected a member after {:?}", resolved.address);
     let mut lines = Vec::new();
 
     for &(symbol, _) in &resolved.symbols {
         for &node in symbol.declarations() {
-            if let Some(line) = location(node)
+            if let Some(line) = location(s, node)
                 && !lines.contains(&line)
             {
                 lines.push(line);
@@ -51,5 +54,5 @@ pub(super) fn run(args: Args) -> Result<bool> {
         return Ok(true);
     }
 
-    super::batch(package, args.symbols, |_, resolved| locations(resolved))
+    super::batch(package, args.symbols, locations)
 }

@@ -10,8 +10,10 @@ Run from the consuming package using the exact package name or subpath from the 
 - Read declarations: `symx read @base-ui/react Button Button.Props`
 - Inspect members: `symx read @tanstack/react-router LinkOptions.to`
 - Instantiate generics: `symx read react 'ComponentProps<"button">.type'`
+- Inspect callback arguments: `symx read @daypicker/react 'Parameters<NonNullable<PropsRange["onSelect"]>>.0'`
 - Follow `import("vite").UserConfig`: `symx read vite UserConfig`
 - Discover exports: `symx list react | rg 'State|Reducer'`
+- Discover members: `symx list @base-ui/react Button.Props | rg -i 'disabled'`
 - Locate declarations: `symx path react useState`
 - Locate packages: `symx path es-toolkit`
 
@@ -21,6 +23,6 @@ Batch related symbols in one `read` or `path` call. Partial failures retain succ
 
 Unexported symbols are readable within loaded package files.
 
-Generic expressions support public names from the same entry, built-in utility types, and `typeof` on exported values.
+Generic expressions can reference the entry's exports and TypeScript globals. Follow `import()` types with a separate package query.
 
 Read source when resolution fails or declarations leave behavior unclear.

@@ -29,6 +29,7 @@ Quote generic expressions in the shell. Use `read` for the resulting type or a m
 ```sh
 symx read react 'Pick<ComponentProps<"button">, "type" | "disabled">'
 symx read react 'ComponentProps<"button">.type'
+symx read @daypicker/react 'Extract<DayPickerProps, { mode: "range" }>.onSelect'
 symx path react 'ComponentProps<"button">.type'
 ```
 

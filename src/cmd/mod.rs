@@ -19,7 +19,7 @@ fn shell_arg(arg: &str) -> String {
 }
 
 fn batch(package: Package, symbols: Vec<String>, mut render: impl FnMut(&mut Session, &Resolved) -> Result<String>) -> Result<bool> {
-    let mut session = Session::open(package, &symbols)?;
+    let mut session = Session::open(package)?;
     let mut stdout = io::stdout().lock();
     let mut success = true;
     let mut printed = false;

@@ -110,7 +110,7 @@ pub(super) fn run(args: Args) -> Result<bool> {
             Ok(names.join("\n"))
         });
     }
-    let mut session = Session::open(package, &[])?;
+    let mut session = Session::open(package)?;
     writeln!(io::stdout(), "{}", list(&mut session))?;
     Ok(true)
 }
