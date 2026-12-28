@@ -1,6 +1,10 @@
 {
-  // Dictionary
-  "cSpell.words": ["osvfs", "symx", "tsoptions", "tspath", "tsrs"],
+  // Hidden files
+  "files.exclude": {
+    "**/node_modules": true,
+    "**/*.tsbuildinfo": true,
+    "**/.{fallow,tanstack}": true
+  },
 
   // Readonly files
   "search.exclude": { "**/*.gen.*": true },
