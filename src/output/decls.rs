@@ -127,6 +127,14 @@ fn prepend_doc(nodes: &[P<Node>], text: &mut String) {
     }
 }
 
+fn member_name(name: &str, optional: bool) -> String {
+    let mut text = if is_identifier_text(name, LanguageVariant::Standard) { name.to_owned() } else { format!("{name:?}") };
+    if optional {
+        text.push('?');
+    }
+    text
+}
+
 fn property(s: &mut Session, symbol: P<Symbol>, node: P<Node>, name: &str) -> String {
     let ty = s.checker.get_type_of_symbol_exported(symbol);
     let optional = symbol.flags().intersects(F::Optional);
@@ -142,12 +150,10 @@ fn property(s: &mut Session, symbol: P<Symbol>, node: P<Node>, name: &str) -> St
     }
 
     let ty = if optional && ty.is_union() { s.checker.remove_missing_or_undefined_type_exported(ty) } else { ty };
-    let optional = if optional { "?" } else { "" };
     let readonly = if readonly { "readonly " } else { "" };
-
+    let name = member_name(name, optional);
     let text = print::inferred(s, ty, node);
-    let name = if is_identifier_text(name, LanguageVariant::Standard) { name.to_owned() } else { format!("{name:?}") };
-    format!("{readonly}{name}{optional}: {text};")
+    format!("{readonly}{name}: {text};")
 }
 
 fn value(s: &mut Session, symbol: P<Symbol>, node: P<Node>, name: &str, attached: bool) -> String {
@@ -156,14 +162,17 @@ fn value(s: &mut Session, symbol: P<Symbol>, node: P<Node>, name: &str, attached
     }
 
     let field = symbol.flags().intersects(F::Property | F::Accessor);
-    if field && (!attached || symbol.flags().intersects(F::Optional) || s.checker.is_readonly_symbol_exported(symbol)) {
+    let method = symbol.flags().intersects(F::Method);
+    let optional = symbol.flags().intersects(F::Optional);
+    if field && (!attached || optional || s.checker.is_readonly_symbol_exported(symbol)) {
         return property(s, symbol, node, name);
     }
     let ty = s.checker.get_type_of_symbol_exported(symbol);
-    let signatures = s.checker.get_call_signatures(ty);
+    let callable = if method && optional { s.checker.get_non_nullable_type(ty) } else { ty };
+    let signatures = s.checker.get_call_signatures(callable);
 
     if !signatures.is_empty() {
-        let prefix = if symbol.flags().intersects(F::Method) { "" } else { "function " };
+        let head = if method { member_name(name, optional) } else { format!("function {name}") };
         let mut lines = Vec::new();
         let mut previous = (signatures.len() > 1).then(|| jsdoc::raw(node)).flatten();
 
@@ -175,7 +184,7 @@ fn value(s: &mut Session, symbol: P<Symbol>, node: P<Node>, name: &str, attached
                 previous = Some(doc.clone());
                 lines.push(doc);
             }
-            lines.push(format!("{prefix}{name}{};", print::signature(s, sig, node)));
+            lines.push(format!("{head}{};", print::signature(s, sig, node)));
         }
 
         return lines.join("\n");
