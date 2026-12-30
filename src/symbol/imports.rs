@@ -1,6 +1,9 @@
 use {
     super::Session,
-    std::{collections::HashMap, rc::Rc},
+    std::{
+        collections::{HashMap, HashSet},
+        rc::Rc,
+    },
     tsrs_ast::{self as ast, Kind, Node, Symbol, SymbolFlags, get_source_file_of_node},
     tsrs_core::P,
     tsrs_printer::EmitContext,
@@ -11,15 +14,18 @@ fn specifier(node: P<Node>) -> Option<P<Node>> {
 }
 
 fn external(s: &Session, node: P<Node>) -> Option<P<Node>> {
-    let source = specifier(node)?;
+    specifier(node).filter(|&source| external_path(s, source).is_some())
+}
+
+fn external_path(s: &Session, source: P<Node>) -> Option<&'static str> {
     if source.text().starts_with(['.', '#']) {
         return None;
     }
 
-    let file = get_source_file_of_node(node)?;
+    let file = get_source_file_of_node(source)?;
     let target = s.program.get_resolved_module_from_module_specifier(file, source)?;
 
-    (target.is_resolved() && !s.owns(target.resolved_file_name)).then_some(source)
+    (target.is_resolved() && !s.owns(target.resolved_file_name)).then_some(target.resolved_file_name)
 }
 
 /// Follow re-exports past local barrels, preserving the first public package path.
@@ -47,19 +53,30 @@ pub fn origin(s: &mut Session, mut symbol: P<Symbol>) -> Option<&'static str> {
     exported_from(s, name, symbol).map(|import| import.source)
 }
 
+fn candidate_sources(s: &Session) -> Vec<P<Node>> {
+    let mut direct = Vec::new();
+    let mut inline = Vec::new();
+    for &file in s.program.get_source_files().iter().filter(|file| s.owns(file.file_name())) {
+        for &source in file.imports() {
+            let Some(parent) = source.parent() else { continue };
+            match parent.kind() {
+                Kind::ImportDeclaration | Kind::ExportDeclaration => direct.push(source),
+                Kind::LiteralType if parent.parent().is_some_and(ast::is_import_type_node) => inline.push(source),
+                _ => {}
+            }
+        }
+    }
+
+    // Prefer explicit imports and re-exports over inline import types.
+    let mut seen = HashSet::new();
+    direct.extend(inline);
+    direct.retain(|&source| external_path(s, source).is_some_and(|path| seen.insert((source.text(), path))));
+    direct
+}
+
 // Star exports and inferred types may not have a named import. Verify the actual binding.
 fn exported_from(s: &mut Session, name: &'static str, target: P<Symbol>) -> Option<Import> {
-    let sources = s.sources.get_or_init(|| {
-        s.program
-            .get_source_files()
-            .iter()
-            .filter(|file| s.owns(file.file_name()))
-            .flat_map(|file| file.imports())
-            .filter_map(|source| source.parent())
-            .filter(|parent| matches!(parent.kind(), Kind::ExportDeclaration | Kind::ImportDeclaration))
-            .filter_map(|parent| external(s, parent))
-            .collect()
-    });
+    let sources = s.sources.get_or_init(|| candidate_sources(s));
 
     for &source in sources {
         let Some(module) = s.checker.get_symbol_at_location_exported(source) else {
