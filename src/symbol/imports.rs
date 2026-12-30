@@ -1,24 +1,13 @@
 use {
     super::Session,
     std::{collections::HashMap, rc::Rc},
-    tsrs_ast::{Kind, Node, Symbol, SymbolFlags, get_source_file_of_node},
-    tsrs_checker::try_get_module_specifier_from_declaration,
+    tsrs_ast::{self as ast, Kind, Node, Symbol, SymbolFlags, get_source_file_of_node},
     tsrs_core::P,
     tsrs_printer::EmitContext,
 };
 
 fn specifier(node: P<Node>) -> Option<P<Node>> {
-    match node.kind() {
-        Kind::ImportSpecifier
-        | Kind::ImportDeclaration
-        | Kind::ImportClause
-        | Kind::NamespaceImport
-        | Kind::ImportEqualsDeclaration
-        | Kind::ExportSpecifier
-        | Kind::ExportDeclaration
-        | Kind::NamespaceExport => try_get_module_specifier_from_declaration(node),
-        _ => None,
-    }
+    ast::find_ancestor(node, ast::is_any_import_or_re_export).and_then(ast::get_external_module_name)
 }
 
 fn external(s: &Session, node: P<Node>) -> Option<P<Node>> {
@@ -110,7 +99,7 @@ fn imported(s: &mut Session, root: P<Node>, symbol: P<Symbol>) -> Option<Import>
     };
 
     let name = match node.kind() {
-        Kind::ImportSpecifier => Some(node.property_name().unwrap_or(node.name()?).text()),
+        Kind::ImportSpecifier => Some(node.property_name_or_name()?.text()),
         Kind::NamespaceImport => None,
         Kind::ImportClause => Some("default"),
         _ => return None,
@@ -119,36 +108,25 @@ fn imported(s: &mut Session, root: P<Node>, symbol: P<Symbol>) -> Option<Import>
     Some(Import { source: source.text(), name })
 }
 
-fn reference(node: P<Node>) -> Option<(P<Node>, Option<P<tsrs_ast::NodeList>>)> {
+fn reference(node: P<Node>) -> Option<P<Node>> {
     match node.kind() {
-        Kind::TypeReference => {
-            let t = node.as_type_reference_node();
-            Some((t.type_name(), t.type_arguments()))
-        }
-        Kind::TypeQuery => {
-            let t = node.as_type_query_node();
-            Some((t.expr_name(), t.type_arguments()))
-        }
-        Kind::ExpressionWithTypeArguments => {
-            let t = node.as_expression_with_type_arguments();
-            Some((t.expression(), t.type_arguments()))
-        }
+        Kind::TypeReference => Some(node.as_type_reference_node().type_name()),
+        Kind::TypeQuery => Some(node.as_type_query_node().expr_name()),
+        Kind::ExpressionWithTypeArguments => node.expression().filter(|&e| ast::is_entity_name_expression(e)),
         _ => None,
     }
 }
 
-fn split(name: P<Node>) -> Option<(P<Node>, P<Node>)> {
-    match name.kind() {
-        Kind::QualifiedName => {
-            let n = name.as_qualified_name();
-            Some((n.left(), n.right()))
-        }
-        Kind::PropertyAccessExpression => {
-            let n = name.as_property_access_expression();
-            Some((n.expression(), n.name()))
-        }
-        _ => None,
-    }
+fn qualifier(f: &ast::NodeFactory, name: P<Node>, root: Option<&'static str>) -> Option<P<Node>> {
+    let (left, right) = match name.kind() {
+        Kind::QualifiedName => (name.as_qualified_name().left(), name.as_qualified_name().right()),
+        Kind::PropertyAccessExpression => (name.expression()?, name.name()?),
+        _ => return root.map(|r| f.new_identifier(r)),
+    };
+    Some(match qualifier(f, left, root) {
+        Some(q) => f.new_qualified_name(q, right),
+        None => right,
+    })
 }
 
 fn collect(s: &mut Session, node: P<Node>, binding: &impl Fn(P<Node>) -> Option<P<Symbol>>, imports: &mut HashMap<P<Node>, Import>) {
@@ -157,14 +135,10 @@ fn collect(s: &mut Session, node: P<Node>, binding: &impl Fn(P<Node>) -> Option<
         return;
     }
 
-    if let Some((mut root, _)) = reference(node) {
-        while let Some((left, _)) = split(root) {
-            root = left
-        }
-
-        if root.kind() == Kind::Identifier
-            && let Some(symbol) =
-                binding(root).or_else(|| get_source_file_of_node(root).and_then(|_| s.checker.get_symbol_at_location_exported(root)))
+    if let Some(name) = reference(node) {
+        let root = ast::get_first_identifier(name);
+        if let Some(symbol) =
+            binding(root).or_else(|| get_source_file_of_node(root).and_then(|_| s.checker.get_symbol_at_location_exported(root)))
             && let Some(import) = imported(s, root, symbol)
         {
             imports.insert(node, import);
@@ -193,25 +167,10 @@ pub fn qualify(s: &mut Session, node: P<Node>, emit: P<EmitContext>, binding: im
         };
 
         let query = updated.kind() == Kind::TypeQuery;
-        let (mut name, args) = reference(updated)?;
         let factory = &v.factory;
-        let mut tail = Vec::new();
-
-        while let Some((left, right)) = split(name) {
-            tail.push(right);
-            name = left;
-        }
-
-        let mut qualifier = import.name.map(|name| factory.new_identifier(name));
-        for part in tail.into_iter().rev() {
-            qualifier = Some(match qualifier {
-                Some(prefix) => factory.new_qualified_name(prefix, part),
-                None => part,
-            });
-        }
-
+        let qualifier = qualifier(factory, reference(updated)?, import.name);
         let source = factory.new_literal_type_node(factory.new_string_literal(import.source, Default::default()));
-        Some(factory.new_import_type_node(query, source, None, qualifier, args))
+        Some(factory.new_import_type_node(query, source, None, qualifier, updated.type_argument_list()))
     }));
 
     visitor.visit_node(Some(node)).unwrap()
