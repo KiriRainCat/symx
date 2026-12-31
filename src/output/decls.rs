@@ -100,7 +100,7 @@ fn own(s: &mut Session, symbol: P<Symbol>, name: &str, attached: bool, body: Opt
     }
 
     if let Some(head) = parts.first_mut() {
-        prepend_doc(nodes, head);
+        prepend_doc(jsdoc::for_symbol(symbol), head);
     }
 
     parts
@@ -113,15 +113,15 @@ pub fn member(s: &mut Session, child: P<Symbol>) -> Vec<String> {
 
     if parts.is_empty() && symbol.flags().intersects(F::Module) && !symbol.declarations().is_empty() {
         let mut stub = format!("namespace {} {{}}", child.name());
-        prepend_doc(symbol.declarations(), &mut stub);
+        prepend_doc(jsdoc::for_symbol(symbol), &mut stub);
         parts.push(stub);
     }
 
     parts
 }
 
-fn prepend_doc(nodes: &[P<Node>], text: &mut String) {
-    if let Some(doc) = nodes.iter().copied().find_map(jsdoc::raw) {
+fn prepend_doc(doc: Option<String>, text: &mut String) {
+    if let Some(doc) = doc {
         text.insert(0, '\n');
         text.insert_str(0, &doc);
     }
@@ -254,7 +254,7 @@ fn interface(s: &mut Session, symbol: P<Symbol>, name: &str) -> String {
 
         for &field in interface.members().nodes() {
             let mut text = print::inline(s, field);
-            prepend_doc(&[field], &mut text);
+            prepend_doc(jsdoc::raw(field), &mut text);
             fields.push(text);
         }
     }

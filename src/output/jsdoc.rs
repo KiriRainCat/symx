@@ -1,5 +1,5 @@
 use {
-    tsrs_ast::{Node, get_source_file_of_node, is_variable_declaration},
+    tsrs_ast::{Node, Symbol, SymbolFlags, get_source_file_of_node, is_variable_declaration},
     tsrs_core::P,
     tsrs_scanner::{get_leading_comment_ranges, get_text_of_jsdoc_comment, get_trailing_comment_ranges},
 };
@@ -28,6 +28,15 @@ pub(super) fn raw(node: P<Node>) -> Option<String> {
     let padding = if padding.trim().is_empty() { padding } else { "" };
 
     Some(text[start..end as usize].lines().map(|line| line.strip_prefix(padding).unwrap_or(line)).collect::<Vec<_>>().join("\n"))
+}
+
+pub(super) fn for_symbol(symbol: P<Symbol>) -> Option<String> {
+    let mut docs = symbol.declarations().iter().copied().filter_map(raw);
+    let first = docs.next()?;
+    if symbol.flags().intersects(SymbolFlags::Property) && docs.any(|doc| doc != first) {
+        return None;
+    }
+    Some(first)
 }
 
 /// Prefer the first sentence of @summary over the description.
