@@ -115,12 +115,20 @@ fn imported(s: &mut Session, root: P<Node>, symbol: P<Symbol>) -> Option<Import>
         return exported_from(s, root.text(), target);
     };
 
-    let name = match node.kind() {
+    let mut name = match node.kind() {
         Kind::ImportSpecifier => Some(node.property_name_or_name()?.text()),
         Kind::NamespaceImport => None,
         Kind::ImportClause => Some("default"),
         _ => return None,
     };
+
+    // A real default export can itself alias a module, so inspect only the first hop.
+    if name == Some("default")
+        && let Some(target) = s.checker.get_immediate_aliased_symbol(symbol)
+        && (target.is_external_module() || target.name() == "export=")
+    {
+        name = None;
+    }
 
     Some(Import { source: source.text(), name })
 }
