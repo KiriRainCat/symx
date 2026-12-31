@@ -1,7 +1,7 @@
 use {
     crate::{
         output::{declarations, indent, instance, member},
-        symbol::{Package, Resolved, Session},
+        symbol::{Package, Resolved, Session, exports},
     },
     anyhow::{Result, ensure},
     std::collections::HashSet,
@@ -15,8 +15,13 @@ fn read(s: &mut Session, resolved: &Resolved, batch: bool) -> Result<String> {
         let ty = s.checker.get_type_of_symbol_exported(primary);
         return Ok(format!("// {}\n{}", resolved.address, instance(s, ty, resolved.address)));
     }
-    let name = resolved.address.rsplit('.').next().unwrap();
-    let name = if name == "default" { primary.name() } else { name };
+    let name = match resolved.address.rsplit('.').next().unwrap() {
+        "default" if primary.is_external_module() => exports(s)
+            .find(|(name, symbol)| *name != "default" && s.checker.skip_alias(*symbol) == primary)
+            .map_or("default", |(name, _)| name),
+        "default" => primary.name(),
+        name => name,
+    };
 
     let mut sections = Vec::new();
     let mut members = Vec::new();
