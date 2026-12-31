@@ -85,10 +85,13 @@ pub struct Session {
 impl Session {
     pub fn open(package: Package) -> Result<Self> {
         let entry = package.entry()?;
-        let options = config(&package.root, entry)?;
+        let config = config(&package.root, entry)?;
         let host = compiler_host(&package.root);
+        let mut options = ProgramOptions::new(P::new(config), host);
+        options.use_source_of_project_reference = true;
+
         let context = Context::default();
-        let program = new_program(&context, ProgramOptions::new(P::new(options), host)).map_err(|e| anyhow!(e.to_string()))?;
+        let program = new_program(&context, options).map_err(|e| anyhow!(e.to_string()))?;
         let file = program.get_source_file(entry).with_context(|| format!("cannot load {entry}"))?;
         let mut checker = program.get_type_checker(&context);
         let module = checker.get_symbol_at_location_exported(file.as_node()).with_context(|| format!("{entry} is not a module"))?;
